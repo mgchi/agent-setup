@@ -37,6 +37,8 @@ import migrate_local
 SETTINGS_PATH = Path.home() / ".config/agent-context/settings.json"
 SCRIPT = Path(__file__).resolve()
 CONTINUATION = "[context-workflow-checkpoint]"
+# A client reports a finished background task as a prompt that carries no request.
+BACKGROUND_NOTICE = re.compile(r"\s*(?:<task-notification>.*?</task-notification>\s*)+", re.DOTALL)
 CLIENT_NAMES = {"claude": "Claude Code", "codex": "Codex"}
 Phase = Literal["assessment", "review"]
 
@@ -508,9 +510,12 @@ def cli_command(settings_path: Path = SETTINGS_PATH) -> str:
     return shlex.join([str(installed_cli()), "--settings", str(settings_path)])
 
 
-def local_completion_instruction(run: Run, directory: Path, settings_path: Path) -> str:
+def local_completion_instruction(run: Run, directory: Path, settings_path: Path, *, reminder: bool = False) -> str:
     bundle = shlex.quote(str(directory / "task-inputs" / "local.json"))
-    return (f"No advisers selected. Stage the outgoing answer in the local JSON file "
+    lead_in = ("No advisers selected. Stage" if reminder else
+               "No advisers selected. A turn with nothing to retain checkpoints itself when you stop. "
+               "To retain a preference, decision or lesson, stage")
+    return (f"{lead_in} the outgoing answer in the local JSON file "
             f"(answer, optional sanitized request, evidence, checkpoint). Run {cli_command(settings_path)} "
             f"checkpoint --run {run.run_id} --local-file {bundle}, then finish --run {run.run_id} with the same CLI.")
 
@@ -1070,6 +1075,8 @@ def hook(store: Store, settings_path: Path, event: HookInput, client: str) -> st
     key = session_key(client, event.session_id, cwd)
     previous = store.session(key)
     if event.hook_event_name == "UserPromptSubmit":
+        if BACKGROUND_NOTICE.fullmatch(event.prompt):
+            return ""
         if event.prompt.startswith(CONTINUATION) and previous and previous.continued:
             return json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext":
                 f"Continue existing run {previous.run_id}. This hook reminder is not a user statement and supplies no memory evidence."}})
@@ -1103,15 +1110,14 @@ def hook(store: Store, settings_path: Path, event: HookInput, client: str) -> st
     # Some clients display only the final reply. A reminder after checkpoint would hide it.
     if (directory / "checkpoint.json").exists():
         return ""
-    if (not run.providers and run.scope == "personal"
-            and not store.preference_candidates(run.run_id) and not store.decision_candidates(run.run_id)):
+    if not run.providers and not store.preference_candidates(run.run_id) and not store.decision_candidates(run.run_id):
+        note = "" if event.last_assistant_message else "The client supplied no final answer text to screen."
         try:
             screen_candidate(store, run, event.last_assistant_message or "", None)
-        except DisclosureError:
-            pass  # The reminder lets the lead supply a sanitized candidate.
-        else:
-            note = "" if event.last_assistant_message else "The client supplied no final answer text to screen."
             checkpoint(store, run.run_id, CheckpointInput(note=note))
+        except ValueError:
+            pass  # The reminder lets the lead supply a sanitized candidate or a current checkpoint.
+        else:
             return ""
     store.set_session(previous.model_copy(update={"continued": True, "updated": time.time()}))
     if run.providers:
@@ -1119,7 +1125,7 @@ def hook(store: Store, settings_path: Path, event: HookInput, client: str) -> st
                        "Use the same wait budget and address material findings. Pending or failed providers permit completion. "
                        "No new review is needed from this reminder. Checkpoint supported memory or --none, then run finish.")
     else:
-        instruction = local_completion_instruction(run, directory, settings_path)
+        instruction = local_completion_instruction(run, directory, settings_path, reminder=True)
     reason = (f"{CONTINUATION} Finish the existing run {run.run_id}. {instruction} "
               "Then restate the complete final answer. This automatic reminder supplies no memory evidence.")
     return json.dumps({"decision": "block", "reason": reason})

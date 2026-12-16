@@ -109,8 +109,11 @@ lessons. Workers are tool-free and cannot authorize actions. They receive
 sanitized task, candidate, and evidence text. Failed or pending advice does not
 block completion after the bounded wait.
 
-When the receipt selects no advisers, stage one JSON file under the run's
-`task-inputs/` directory. The only required field is the proposed outgoing
+When the receipt selects no advisers, a turn with nothing to retain needs no
+command: the stop hook screens the final answer and checkpoints the run. A
+background task notification opens no run. To retain a preference, decision
+or lesson, or when the hook asks for a checkpoint, stage one JSON file under
+the run's `task-inputs/` directory. The only required field is the proposed outgoing
 answer. A local completion with separate evidence can look like this:
 
 ```json
@@ -232,7 +235,7 @@ refresh is a separate workflow.
 | `~/.local/share/agent-context/` | Installed runtime and Python environment |
 | `~/.local/bin/agent-context` | Command entry point |
 
-Defaults cap an entry packet at 16,000 characters, retain captures for 7 days and
+Defaults cap an entry packet at 8,000 characters, retain captures for 7 days and
 runs for 14 days, and limit local storage to 256 MiB. The memory database has an
 8 MiB limit. Limits and retention are configurable.
 
@@ -255,7 +258,7 @@ Project adviser settings are changed with `adviser set` and `adviser reset`.
 
 | Operating keys | Purpose and defaults |
 | --- | --- |
-| `packet_chars` | Entry packet size, 16,000 characters |
+| `packet_chars` | Entry packet size, 8,000 characters. Claude Code saves a larger packet to a file and shows the agent only a preview |
 | `capture_days`, `run_days` | Retention, 7 and 14 days |
 | `max_runs`, `max_memory`, `max_capture` | Retained counts, 32, 48, and 80 |
 | `max_local_bytes`, `max_database_bytes` | Storage budgets, 256 MiB and 8 MiB |

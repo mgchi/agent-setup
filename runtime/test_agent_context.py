@@ -433,6 +433,23 @@ class WorkflowTests(unittest.TestCase):
         saved = json.loads((run_path(self.store, run_id) / "checkpoint.json").read_text())
         self.assertIn("no final answer text", saved["note"])
 
+    def test_provider_free_project_work_finishes_without_continuation(self) -> None:
+        self.store.settings.projects[0].advisers = False
+        run_id = self.start("Explain this short paragraph.")
+        self.assertFalse(read_run(self.store, run_id).providers)
+        self.assertEqual(hook(self.store, self.settings_path, self.event("Stop", last_assistant_message="Answer"), "codex"), "")
+        self.assertTrue((run_path(self.store, run_id) / "checkpoint.json").exists())
+
+    def test_background_task_notice_opens_no_run(self) -> None:
+        run_id = self.start()
+        self.spawner.reset_mock()
+        notice = "<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>\n"
+        self.assertEqual(hook(self.store, self.settings_path, self.event("UserPromptSubmit", prompt=notice * 2), "codex"), "")
+        self.assertEqual([item.name for item in run_path(self.store, run_id).parent.iterdir()], [run_id])
+        self.spawner.assert_not_called()
+        with_request = hook(self.store, self.settings_path, self.event("UserPromptSubmit", prompt=notice + "Now rerun it."), "codex")
+        self.assertNotIn(run_id, json.loads(with_request)["hookSpecificOutput"]["additionalContext"])
+
     def test_automatic_personal_completion_screens_the_unshortened_answer(self) -> None:
         self.cwd = self.root
         run_id = self.start("Summarize the sample.")

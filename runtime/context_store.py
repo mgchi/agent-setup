@@ -218,7 +218,8 @@ class Settings(BaseModel):
     providers: list[Provider] = Field(default_factory=default_providers)
     projects: list[Project] = Field(default_factory=list)
     refresh: RefreshSettings = Field(default_factory=RefreshSettings)
-    packet_chars: int = Field(default=16000, ge=2000, le=24000)
+    # Claude Code shows a hook's added context inline only up to 10,000 characters.
+    packet_chars: int = Field(default=8000, ge=2000, le=24000)
     call_timeout: int = Field(default=480, ge=1, le=1200)
     idle_timeout: int = Field(default=180, ge=1, le=600)
     provider_wait: int = Field(default=20, ge=0, le=60)

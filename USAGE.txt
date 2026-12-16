@@ -51,7 +51,9 @@ and validation. Independent advisers use the toolkit's default Claude and Codex
 models at maximum effort. agent-context adviser list shows them, adviser set
 chooses others your account supports, and adviser test checks that they work.
 Use --project with adviser list, set, reset or test for a project override.
-When no advisers are selected, put the proposed answer in a private run input
+When no advisers are selected, a turn with nothing to retain checkpoints itself
+when the lead stops. To retain a preference, decision or lesson, or when the
+hook asks for a checkpoint, put the proposed answer in a private run input
 such as task-inputs/local.json, for example {"answer":"The sample check passed."}.
 Use checkpoint --run ID --local-file FILE, delete that input after success,
 then finish --run ID. Optional request, evidence and checkpoint fields support
