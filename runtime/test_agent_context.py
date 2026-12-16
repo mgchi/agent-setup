@@ -15,9 +15,9 @@ from unittest.mock import patch
 
 from context_store import Capture, Cooldown, LocalAdapter, Memory, Project, Settings, Store, atomic_text, digest, load_settings, lock, save_model
 from agent_context import (
-    CONTINUATION, Advice, CheckpointInput, HookInput, LocalCompletion, MemoryDraft, PhaseResult,
+    CONTINUATION, Advice, CheckpointInput, HookInput, LocalCompletion, MemoryDraft, PhaseResult, UnknownRun,
     add_project, begin, brief_status, call_provider, check_advisers, checkpoint, cli_command, collect, first_project_prompt, hook, list_advisers, main, parser, read_run, release,
-    adviser_stats, client_version, cooldown_seconds, finish, local_checkpoint, provider_slot, review, run_adapter, run_path, select_providers, set_adviser, worker,
+    adviser_stats, client_version, cooldown_seconds, finish, local_checkpoint, provider_slot, refresh, review, run_adapter, run_path, select_providers, set_adviser, worker,
 )
 from disclosure import DisclosureError
 from team_runtime import ADVISER_DEFAULTS, Outcome, Provider
@@ -432,6 +432,25 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(response, "")
         saved = json.loads((run_path(self.store, run_id) / "checkpoint.json").read_text())
         self.assertIn("no final answer text", saved["note"])
+
+    def test_a_new_session_gets_the_briefing_once(self) -> None:
+        atomic_text(self.store.local / "personal.md", "Prefers numbered migration steps.")
+        self.assertEqual(hook(self.store, self.settings_path, self.event("SessionStart", source="startup"), "claude"), "")
+        first = hook(self.store, self.settings_path, self.event("UserPromptSubmit", prompt="Describe the project."), "claude")
+        self.assertIn("numbered migration steps", json.loads(first)["hookSpecificOutput"]["additionalContext"])
+        for event in (self.event("SessionStart", source="resume"), self.event("SessionStart", source="startup", session_id="")):
+            self.assertIn("numbered migration steps", hook(self.store, self.settings_path, event, "claude"))
+        with patch("agent_context.orchestration_excluded", return_value=True):
+            excluded = hook(self.store, self.settings_path, self.event("SessionStart", source="startup"), "claude")
+        self.assertIn("numbered migration steps", excluded)
+
+    def test_a_pruned_run_is_reported_and_leaves_no_folder(self) -> None:
+        pruned = "run-" + "0" * 24
+        for action in (lambda: checkpoint(self.store, pruned, CheckpointInput()), lambda: finish(self.store, pruned),
+                       lambda: refresh(self.store, pruned, settings_path=self.settings_path)):
+            with self.assertRaises(UnknownRun):
+                action()
+            self.assertFalse(run_path(self.store, pruned).exists())
 
     def test_provider_free_project_work_finishes_without_continuation(self) -> None:
         self.store.settings.projects[0].advisers = False
