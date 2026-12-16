@@ -373,6 +373,48 @@ class RefreshTests(unittest.TestCase):
                 self.assertEqual(state.status, "succeeded" if days_notion == 21 else "partial")
                 self.assertEqual(state.sources["slack"].status, "disabled")
 
+    def trim_fixture(self, repaired: str) -> tuple[list[str], RefreshSettings]:
+        now = 1800000000
+        save_model(self.root / "local/refresh/success.json", RefreshState(
+            run_id="old", status="succeeded", started=now - 3600, completed=now - 3590, since=now - 7200, mode="incremental"))
+        atomic_text(self.root / "decisions.md", "# Decisions\n" + "Earlier decision.\n" * 139)
+        atomic_text(self.tools / "prompt.md", "Custom project.")
+        prompts: list[str] = []
+        def agent(stage, tools, prompt, *args, **kwargs):
+            prompts.append(prompt)
+            if len(prompts) == 1:
+                run_id = prompt.split("Run ID: ")[1].splitlines()[0]
+                save_model(stage / "source-status.json", SourceManifest(run_id=run_id, sources=[SourceStatus(source="github", status="empty")]))
+                atomic_text(stage / "decisions.md", "# Decisions\n" + "Added decision.\n" * 170)
+            else:
+                atomic_text(stage / "decisions.md", repaired)
+            return AgentResult(subtype="success", is_error=False, total_cost_usd=1)
+        github = GithubSnapshot(mine=[], review_requested=[], involving_user=[], merged_in_window=[], other_open=[])
+        for target, value in (("refresh_context.time.time", now), ("refresh_context.github_snapshot", github)):
+            self.enterContext(patch(target, return_value=value))
+        self.enterContext(patch("refresh_context.run_agent", side_effect=agent))
+        return prompts, RefreshSettings(sources={name: {"enabled": False} for name in ("granola", "linear", "notion", "slack")})
+
+    def test_oversize_digest_file_gets_one_trim_pass_and_publishes(self) -> None:
+        prompts, config = self.trim_fixture("# Decisions\nKept decision.\n")
+        refresh(self.root, self.tools, False, config=config)
+        self.assertEqual(len(prompts), 2)
+        self.assertIn("decisions.md: 140 of 150 lines", prompts[0])
+        self.assertIn("decisions.md: 171 of 150 lines", prompts[1])
+        self.assertNotIn("brief.md", prompts[1])
+        self.assertEqual((self.root / "decisions.md").read_text(), "# Decisions\nKept decision.\n")
+        state = RefreshState.model_validate_json((self.root / "local/refresh/published.json").read_text())
+        self.assertEqual(state.status, "succeeded")
+
+    def test_trim_pass_runs_once_and_a_still_oversize_file_reports_the_size_limit(self) -> None:
+        prompts, config = self.trim_fixture("# Decisions\n" + "Added decision.\n" * 170)
+        with self.assertRaises(ValueError):
+            refresh(self.root, self.tools, False, config=config)
+        self.assertEqual(len(prompts), 2)
+        state = RefreshState.model_validate_json((self.root / "local/refresh/latest.json").read_text())
+        self.assertEqual((state.status, state.issue), ("failed", "size-limit"))
+        self.assertEqual((self.root / "decisions.md").read_text(), "# Decisions\n" + "Earlier decision.\n" * 139)
+
     def test_connection_selection_excludes_disabled_and_unconfigured_tools(self) -> None:
         config = RefreshSettings(sources={"notion": {"mcp_server": "notes"}, "slack": {"enabled": False}})
         atomic_text(Path.home() / ".claude.json", json.dumps({"mcpServers": {"notes": {}, "slack": {}, "extra": {}}}))

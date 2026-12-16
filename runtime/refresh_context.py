@@ -25,6 +25,7 @@ from refresh_health import SOURCE_NAMES, STAGE_MESSAGES, Outcome, Reason, Refres
 ROOT_FILES = ("brief.md", "people.md", "decisions.md", "inbox.md", "sources.md")
 FOLDERS = ("projects", "customers", "meetings", "source-updates")
 MAX_BYTES = 2_000_000
+MAX_FILE_BYTES = 24_000
 MEETING_DAYS = 90
 MEETING_COUNT = 160
 NAME = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*\.md$")
@@ -195,6 +196,20 @@ def staged_digest(stage: Path, before: Snapshot) -> Snapshot:
     return value
 
 
+def line_limit(path: str) -> int:
+    return {"brief.md": 80, "sources.md": 200, "inbox.md": 300}.get(path, 150)
+
+
+def near_limits(value: Snapshot, share: float = 1.0) -> list[str]:
+    """Describe each editable digest file above `share` of its line or byte cap."""
+    found = []
+    for item in value.documents:
+        lines, size, cap = len(item.text.splitlines()), len(item.text.encode()), line_limit(item.path)
+        if item.path != "sources.md" and (lines > share * cap or size > share * MAX_FILE_BYTES):
+            found.append(f"{item.path}: {lines} of {cap} lines, {size} of {MAX_FILE_BYTES} bytes")
+    return found
+
+
 def validate_documents(value: Snapshot, before: Snapshot, context_root: Path | None, config: RefreshSettings) -> Snapshot:
     old = {item.path: item.text for item in before.documents}
     contents = {item.path: item.text for item in value.documents}
@@ -210,15 +225,7 @@ def validate_documents(value: Snapshot, before: Snapshot, context_root: Path | N
     for item in value.documents:
         if clean(item.text, 100_001) != item.text:
             raise StageFailure("unsafe-content")
-        if item.path == "brief.md":
-            limit = 80
-        elif item.path == "sources.md":
-            limit = 200
-        elif item.path == "inbox.md":
-            limit = 300
-        else:
-            limit = 150
-        if len(item.text.splitlines()) > limit or len(item.text.encode()) > 24_000:
+        if len(item.text.splitlines()) > line_limit(item.path) or len(item.text.encode()) > MAX_FILE_BYTES:
             raise StageFailure("size-limit")
         if re.search(r"(?:^|\s)@[/~.]", item.text) or "\x00" in item.text:
             raise StageFailure("unsafe-content")
@@ -573,7 +580,14 @@ def source_windows(config: RefreshSettings, now: float, previous: RefreshState |
     return sources, windows
 
 
-def refresh_prompt(stage: Path, tools: Path, run_id: str, mode: str, now: float, available: set[str], windows: dict) -> str:
+def trim_prompt(stage: Path, run_id: str, excess: list[str]) -> str:
+    return (f"Run ID: {run_id}\nStaging directory: {stage}\nThese staged digest files exceed a size cap:\n" + "\n".join(excess)
+            + "\nShorten each listed file to at most four fifths of both caps. Merge repeated items, drop superseded "
+            "or stale ones, and keep dates and source links. Leave every other file unchanged.")
+
+
+def refresh_prompt(stage: Path, tools: Path, run_id: str, mode: str, now: float, available: set[str], windows: dict,
+                   near: list[str] | None = None) -> str:
     schedule = "\n".join(f"{name}: {utc_stamp(windows[name][0])} through {utc_stamp(windows[name][1])}"
                          for name in sorted(available))
     source_only = available != set(windows) or any(windows[name][1] < now for name in available)
@@ -594,7 +608,8 @@ def refresh_prompt(stage: Path, tools: Path, run_id: str, mode: str, now: float,
             "The runner combines that section with the protected original source definitions. "
             + ("This is a source-only pass. Write only source-status.json and the verified source notes." if source_only else
                "Update the combined digest from verified information in brief.md, people.md, decisions.md, inbox.md, "
-               "or individual Markdown files under projects, customers, and meetings.")
+               "or individual Markdown files under projects, customers, and meetings."
+               + ("\nThese files are close to a size cap. Consolidate each before adding to it:\n" + "\n".join(near) if near else ""))
             + "\nManifest structure (replace the example statuses with observed outcomes): " + json.dumps(example))
 
 
@@ -690,13 +705,26 @@ def refresh(root: Path, tools_root: Path, bootstrap: bool, *, config: RefreshSet
                         sources["github"].status = "failed"
                 if not available:
                     raise SourceFailure({}, "No enabled source is available.")
-                prompt = refresh_prompt(stage, tools_root, run_id, mode, started, available, windows)
+                prompt = refresh_prompt(stage, tools_root, run_id, mode, started, available, windows, near_limits(base, 0.85))
                 reason = "agent"
                 result = run_agent(stage, tools_root, prompt, budget, timeout, logs / f"{run_id}.json",
                                    logs / f"{run_id}.err", active=active, model=config.model)
                 reason = "validation"
                 manifest = stage_manifest(stage, run_id, available)
                 staged = staged_digest(stage, base)
+                excess = near_limits(staged)
+                if excess and result.total_cost_usd < budget:
+                    # A model cannot measure the files it writes, so one bounded pass trims them.
+                    reason = "agent"
+                    try:
+                        trimmed = run_agent(stage, tools_root, trim_prompt(stage, run_id, excess), budget - result.total_cost_usd,
+                                            timeout, logs / f"{run_id}-trim.json", logs / f"{run_id}-trim.err",
+                                            active=active, model=config.model)
+                        result.total_cost_usd += trimmed.total_cost_usd
+                    except ValueError:
+                        pass  # Validation reports the size limit.
+                    reason = "validation"
+                    staged = staged_digest(stage, base)
                 validate_documents(staged, base, root, config)
                 outcomes = {item.source: {"error": "failed", "partial": "truncated"}.get(item.status, item.status)
                             for item in manifest.sources}
