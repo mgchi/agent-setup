@@ -185,19 +185,31 @@ def private_command(command: str, cwd: Path, index: DisclosureIndex) -> bool:
     return bool(arguments) and all(not word.startswith('-') and private(path_at(word, cwd), index) for word in arguments)
 
 
+def local_file_target(cwd: Path, tool: str, payload: JsonValue, *, changing: bool = False) -> Path | None:
+    """The file a plain read, write or edit call names; None when the call carries anything else."""
+    if not isinstance(payload, dict):
+        return None
+    name = tool.lower().split('__')[-1].split('.')[-1]
+    allowed = {'file_path', 'path', 'offset', 'limit'}
+    if name in {'write', 'write_file'}:
+        allowed = {'file_path', 'path', 'content'}
+    elif name in {'edit', 'edit_file'}:
+        allowed = {'file_path', 'path', 'old_string', 'new_string', 'old_str', 'new_str', 'replace_all'}
+    elif changing or name not in {'read', 'read_file'}:
+        return None
+    target = payload.get('file_path', payload.get('path'))
+    if not set(payload) <= allowed or {'file_path', 'path'} <= set(payload) or not isinstance(target, str):
+        return None
+    return path_at(target, cwd)
+
+
 def private_operation(index: DisclosureIndex, cwd: Path, tool: str, payload: JsonValue) -> bool:
     if not isinstance(payload, dict):
         return False
     name = tool.lower().split('__')[-1].split('.')[-1]
-    target = payload.get('file_path', payload.get('path'))
     if name in {'read', 'read_file', 'write', 'write_file', 'edit', 'edit_file'}:
-        allowed = {'file_path', 'path', 'offset', 'limit'}
-        if name in {'write', 'write_file'}:
-            allowed = {'file_path', 'path', 'content'}
-        elif name in {'edit', 'edit_file'}:
-            allowed = {'file_path', 'path', 'old_string', 'new_string', 'old_str', 'new_str', 'replace_all'}
-        return (set(payload) <= allowed and not {'file_path', 'path'} <= set(payload)
-                and isinstance(target, str) and private(path_at(target, cwd), index))
+        target = local_file_target(cwd, tool, payload)
+        return target is not None and private(target, index)
     command = payload.get('command', payload.get('cmd'))
     if name in {'bash', 'exec_command', 'shell_command'} and isinstance(command, str):
         return private_command(command, cwd, index)
@@ -460,6 +472,7 @@ def guard(index: DisclosureIndex, cwd: Path, tool_name: str, tool_input: JsonVal
         for text in texts:
             index.scan(text)
         executable = executable_reference(cwd, tool_name, tool_input)
+        edited = local_file_target(cwd, tool_name, tool_input, changing=True)
         for path in references(texts, cwd, index):
             # Interpreter and package-manager launchers are commonly symlinked.
             # Resolve and scan this one executable, not attachment arguments.
@@ -467,6 +480,9 @@ def guard(index: DisclosureIndex, cwd: Path, tool_name: str, tool_input: JsonVal
                 path = path.resolve(strict=True)
             if private(path, index):
                 raise DisclosureError('private-path-egress')
+            # A write or edit sends only its own text, so a file that text names is not attached.
+            if edited is not None and path != edited:
+                continue
             if path.is_dir() and not linked(path):
                 continue
             # The platform's exact null device cannot contain an attachment.

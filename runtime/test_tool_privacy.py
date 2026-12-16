@@ -107,6 +107,24 @@ class ToolPrivacyTests(unittest.TestCase):
         self.assertIn("private-path-egress", guard(self.index, self.repo, "upload",
                                                   {"path": str(self.private_file)}))
 
+    def test_a_file_named_inside_written_text_is_not_an_attachment(self) -> None:
+        (self.repo / "rules.md").write_text(self.phrase)
+        (self.repo / "linked.md").symlink_to(self.repo / "rules.md")
+        target = str(self.repo / "notes.py")
+        for name, payload in (("Write", {"file_path": target, "content": 'RULES = "linked.md"\nCOPY = "rules.md"\n'}),
+                              ("Edit", {"file_path": target, "old_string": "linked.md", "new_string": "rules.md and linked.md"})):
+            with self.subTest(name=name):
+                self.assertEqual(guard(self.index, self.repo, name, payload), "")
+        self.assertIn("private-context", guard(self.index, self.repo, "Write", {"file_path": target, "content": self.phrase}))
+        self.assertIn("private-path-egress", guard(self.index, self.repo, "Write",
+                                                  {"file_path": target, "content": f"cat '{self.private_file}'"}))
+        self.assertIn("linked-file", guard(self.index, self.repo, "Write",
+                                          {"file_path": str(self.repo / "linked.md"), "content": "Public text"}))
+        self.assertIn("linked-file", guard(self.index, self.repo, "upload", {"body": 'RULES = "linked.md"'}))
+        self.assertIn("linked-file", guard(self.index, self.repo, "Write",
+                                          {"file_path": target, "content": "linked.md", "url": "https://example.invalid"}))
+        self.assertIn("linked-file", guard(self.index, self.repo, "Bash", {"command": "cat linked.md"}))
+
     def test_encoded_body_is_scanned(self) -> None:
         variants = [quote(self.phrase), base64.b64encode(self.phrase.encode()).decode(),
                     "".join(f"\\u{ord(value):04x}" for value in self.phrase),
