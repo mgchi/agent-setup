@@ -54,8 +54,10 @@ git clone https://github.com/mgchi/agent-setup.git
 
 Registering a project also saves it as trusted in Codex. Codex then starts
 work there, and in the repository's Git worktrees and subfolders, without
-stopping on its "Trust this folder?" screen. A folder you marked untrusted in
-Codex stays untrusted. Codex can also stop at start on its update notice;
+stopping on its "Trust this folder?" screen. Codex loads a trusted
+repository's own settings, and those can run code automatically, so register
+only repositories you trust. A folder you marked untrusted in Codex stays
+untrusted. Codex can also stop at start on its update notice;
 `check_for_update_on_startup = false` in `~/.codex/config.toml` turns that off.
 
 Open a new session **in that project** and give it a normal task. In Codex,

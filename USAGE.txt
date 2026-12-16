@@ -16,8 +16,9 @@ the optional source refresh runs on Claude Code. Replace my-project and
    ~/.local/bin/agent-context project add my-project /path/to/project --brief
 
 Registering a project also saves it as trusted in Codex, so Codex starts work
-there and in its Git worktrees without stopping to ask. A folder you marked
-untrusted in Codex stays untrusted.
+there and in its Git worktrees without stopping to ask. Codex loads a trusted
+repository's own settings, which can run code, so register only repositories
+you trust. A folder you marked untrusted in Codex stays untrusted.
 
 Open a new session in that project. In Codex, approve the installed hooks
 in /hooks if prompted. Send a normal task. The first project prompt in each
