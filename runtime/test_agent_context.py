@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -800,6 +801,22 @@ class ProjectTests(unittest.TestCase):
             add_project(self.settings_path, 'another', self.repo)
         self.assertEqual(self.settings_path.read_bytes(), before)
         self.assertFalse((self.root / 'context/workspaces/another').exists())
+
+    def test_project_add_trusts_the_folder_in_codex_and_says_so_once(self) -> None:
+        cli = self.root / 'home/.local/bin/agent-context'
+        config = self.root / 'home/.codex/config.toml'
+
+        def register() -> str:
+            said = io.StringIO()
+            with patch('agent_context.installed_cli', return_value=cli), contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(said), \
+                    patch('sys.argv', ['agent-context', '--settings', str(self.settings_path), 'project', 'add', 'example', str(self.repo)]):
+                self.assertEqual(main(), 0)
+            return said.getvalue()
+
+        self.assertIn(str(self.repo), register())
+        self.assertEqual(tomllib.loads(config.read_text())['projects'][str(self.repo)]['trust_level'], 'trusted')
+        self.assertEqual(register(), '')
 
 
 if __name__ == "__main__":

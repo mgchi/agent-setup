@@ -25,6 +25,7 @@ from context_store import (
     clean, digest, direct_user_text, git, linked_path, load_settings, lock, modified,
     read_text, read_packet_source, save_model, sensitive_path,
 )
+from codex_trust import save_trust
 from refresh_context import prune_logs
 from operating_config import ConfigError, change_config, show_config
 from repository_evidence import selected_files
@@ -1293,6 +1294,12 @@ def main() -> int:
                                  advisers=None if options.advisers is None else options.advisers == 'on', adviser_access=options.adviser_access)
                       if options.project_command == 'add'
                       else ProjectList(projects=load_settings(options.settings).projects))
+            if isinstance(result, Project):
+                codex_config = installed_cli().parents[2] / '.codex/config.toml'
+                with lock(options.settings.parent / 'install.lock'):
+                    trust = save_trust(codex_config, [result])
+                for note in trust.notes(codex_config):
+                    print(note, file=sys.stderr)
             if options.project_command == 'add' and options.brief:
                 print(brief_status(Store(load_settings(options.settings)), options.settings, options.path))
             else:

@@ -11,7 +11,7 @@ from unittest.mock import call, patch
 import tomlkit
 
 import install_local
-from context_store import Capture, Cooldown, Memory, Settings, Store, atomic_text, digest
+from context_store import Capture, Cooldown, Memory, Project, Settings, Store, atomic_text, digest
 from install_local import PreferenceSeed, build_plan, import_preferences, install, load_seed, managed_section
 from team_runtime import ADVISER_DEFAULTS
 
@@ -105,6 +105,25 @@ class InstallTests(unittest.TestCase):
         settings['providers'][1]['model'] = ADVISER_DEFAULTS['codex'].model
         atomic_text(saved, json.dumps(settings))
         self.assertEqual(install(self.home).notes, [])
+
+    def test_registered_projects_are_trusted_in_codex_once_and_a_saved_decision_stays(self) -> None:
+        asked, refused = self.home / 'asked', self.home / 'refused'
+        for repo in (asked, refused):
+            (repo / '.git').mkdir(parents=True)
+        settings = Settings(context_root=self.home / 'context', projects=[
+            Project(slug='asked', roots=[asked], common_dirs=[asked / '.git']),
+            Project(slug='refused', roots=[refused], common_dirs=[refused / '.git'])])
+        atomic_text(self.home / '.config/agent-context/settings.json', settings.model_dump_json())
+        atomic_text(self.codex, self.codex.read_text() + f'\n[projects."{refused}"]\ntrust_level = "untrusted"\n')
+        notes = install(self.home).notes
+        saved = tomlkit.parse(self.codex.read_text())
+        self.assertEqual(saved['projects'][str(asked)]['trust_level'], 'trusted')
+        self.assertEqual(saved['projects'][str(refused)]['trust_level'], 'untrusted')
+        self.assertIn('# Retain this comment.', self.codex.read_text())
+        self.assertEqual(len(notes), 1)
+        self.assertIn(str(asked), notes[0])
+        again = install(self.home)
+        self.assertEqual((again.changed_files, again.notes), ([], []))
 
     def test_readme_names_the_adviser_defaults(self) -> None:
         readme = Path(install_local.__file__).parent.parent / 'README.md'

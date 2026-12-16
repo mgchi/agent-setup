@@ -48,6 +48,12 @@ git clone https://github.com/mgchi/agent-setup.git
 ~/.local/bin/agent-context project add my-project /path/to/project --brief
 ```
 
+Registering a project also saves it as trusted in Codex. Codex then starts
+work there, and in the repository's Git worktrees and subfolders, without
+stopping on its "Trust this folder?" screen. A folder you marked untrusted in
+Codex stays untrusted. Codex can also stop at start on its update notice;
+`check_for_update_on_startup = false` in `~/.codex/config.toml` turns that off.
+
 Open a new session **in that project** and give it a normal task. In Codex,
 approve the installed hooks in `/hooks` if prompted. The first project
 prompt through each client emits **“Project context loaded for my-project.
@@ -502,7 +508,8 @@ git pull --ff-only
 ```
 
 Restart agent sessions afterward. Repeated installation preserves private state,
-registrations, custom roots, unrelated settings, and lead model choices.
+registrations, custom roots, unrelated settings, and lead model choices. It
+also saves Codex trust for registered projects that have no decision yet.
 
 | Installer option | Effect |
 | --- | --- |

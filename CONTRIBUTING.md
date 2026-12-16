@@ -44,6 +44,7 @@ For an installation you want to inspect afterward:
 | `runtime/context_store.py` | Settings, project resolution, and local memory |
 | `runtime/team_runtime.py` | Adviser processes, waits, and failure handling |
 | `runtime/install_local.py` | Managed installation and configuration rollback |
+| `runtime/codex_trust.py` | Saved Codex trust for registered projects |
 | `runtime/disclosure.py`, `runtime/tool_privacy.py` | Disclosure checks |
 | `runtime/refresh_context.py` | Optional source refresh and local maintenance |
 | `runtime/templates/` | Generic installed instructions and skills |

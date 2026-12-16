@@ -13,6 +13,10 @@ client. Replace my-project and /path/to/project with your project name and path.
    ./agent-setup/install --brief
    ~/.local/bin/agent-context project add my-project /path/to/project --brief
 
+Registering a project also saves it as trusted in Codex, so Codex starts work
+there and in its Git worktrees without stopping to ask. A folder you marked
+untrusted in Codex stays untrusted.
+
 Open a new session in that project. In Codex, approve the installed hooks
 in /hooks if prompted. Send a normal task. The first project prompt in each
 client emits a one-time confirmation. In the project directory, run

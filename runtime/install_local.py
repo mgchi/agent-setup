@@ -20,6 +20,7 @@ from pydantic import BaseModel, JsonValue, RootModel
 from tomlkit.items import Table
 from tomlkit.toml_document import TOMLDocument
 
+from codex_trust import trust_keys, with_trust
 from team_runtime import ADVISER_DEFAULTS, FOLLOW_DEFAULT
 from context_store import CAPTURE_CHARS, Capture, Cooldown, Memory, Settings, Store, atomic_text, captured_user_text, clean, digest, linked_path, lock, persist_memories, validate_memory_capture
 
@@ -62,6 +63,7 @@ class InstallPlan(BaseModel):
     files: list[FileWrite]
     links: list[LinkWrite]
     settings: Settings
+    notes: list[str] = []
 
 
 class PreferenceSeed(BaseModel):
@@ -278,7 +280,8 @@ def build_plan(home: Path) -> InstallPlan:
     codex_path = home / '.codex/config.toml'
     codex = tomlkit.parse(existing_text(codex_path))
     table_at(codex, 'features')['hooks'] = True
-    files.append(FileWrite(path=codex_path, text=tomlkit.dumps(codex)))
+    trust = with_trust(tomlkit.dumps(codex), trust_keys(settings.projects))
+    files.append(FileWrite(path=codex_path, text=trust.text))
     hooks_path = home / '.codex/hooks.json'
     codex_hooks = merge_hooks(read_json(hooks_path), 'codex', cli)
     files.append(FileWrite(path=hooks_path, text=codex_hooks.model_dump_json(indent=2) + '\n'))
@@ -338,7 +341,7 @@ def build_plan(home: Path) -> InstallPlan:
             raise ValueError(f'Preserve existing skill directory: {link.path}')
         if link.path.is_symlink() and os.readlink(link.path) != link.target:
             raise ValueError(f'Preserve existing skill alias: {link.path}')
-    return InstallPlan(files=files, links=links, settings=settings)
+    return InstallPlan(files=files, links=links, settings=settings, notes=trust.notes(codex_path))
 
 
 def load_seed(path: Path | None) -> PreferenceSeed | None:
@@ -495,7 +498,7 @@ def install(home: Path = HOME_DIR, *, seed_path: Path | None = None, activate: b
                 restore_maintenance(home, previously_loaded)
             raise
         return InstallResult(backup_directory=str(destination) if receipt else '', changed_files=[str(path) for path in paths],
-                             imported_preferences=imported, maintenance=maintenance, notes=adviser_notes(plan.settings))
+                             imported_preferences=imported, maintenance=maintenance, notes=[*adviser_notes(plan.settings), *plan.notes])
 
 
 def main() -> None:
