@@ -7,7 +7,9 @@ knowledge, credentials, transcripts, and account settings outside the checkout.
 Install on a Mac
 
 Start with Git, uv (brew install uv) and one signed-in Claude Code or Codex
-client. Replace my-project and /path/to/project with your project name and path.
+client. One client is enough; advice from both models needs both clients, and
+the optional source refresh runs on Claude Code. Replace my-project and
+/path/to/project with your project name and path.
 
    git clone https://github.com/mgchi/agent-setup.git
    ./agent-setup/install --brief

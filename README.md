@@ -34,13 +34,17 @@ support depend on your installed clients and accounts.
 
 ## Quick start
 
-You need Git and [uv](https://docs.astral.sh/uv/getting-started/installation/).
-On macOS, install uv with `brew install uv`.
+You need Git, [uv](https://docs.astral.sh/uv/getting-started/installation/)
+and one signed-in coding client: Claude Code or Codex. On macOS, install uv
+with `brew install uv`.
 
-Start with a signed-in Claude Code or Codex client. A local Conductor session
-can use the same setup. Choose a short project name and the path to the
-repository where you want to work. Replace `my-project` and
-`/path/to/project` below.
+One client is enough for context, hooks and checkpoints. Each adviser runs
+through its own client, so advice from both models needs both clients, and the
+optional source refresh runs on Claude Code. A local Conductor session can use
+the same setup.
+
+Choose a short project name and the path to the repository where you want to
+work. Replace `my-project` and `/path/to/project` below.
 
 ```sh
 git clone https://github.com/mgchi/agent-setup.git
