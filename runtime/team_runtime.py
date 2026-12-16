@@ -42,7 +42,7 @@ class AdviserDefault(BaseModel):
 # Change an adviser default here, and nowhere else in the runtime.
 ADVISER_DEFAULTS = {
     "claude": AdviserDefault(model="claude-fable-5-2", effort="max", client="2.1.290"),
-    "codex": AdviserDefault(model="gpt-6.2-astra", effort="max", client="0.166.0"),
+    "codex": AdviserDefault(model="gpt-6.3-astra", effort="max", client="0.171.0"),
 }
 # Not "default": a client may give that word its own meaning.
 FOLLOW_DEFAULT = "toolkit-default"

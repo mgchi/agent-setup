@@ -132,9 +132,9 @@ verified checkout and the next authorized action. Three paired replays of
 public changes produced the same first actions with a plain note and a labeled
 one. [Handoff experiment](experiments/handoff-pilot.md)
 
-Adviser defaults are `claude-fable-5-2` and `gpt-6.2-astra` at maximum effort.
-`claude-fable-5-2` needs Claude Code 2.1.290 or newer, and `gpt-6.2-astra` needs
-Codex CLI 0.166.0 or newer. Both advisers can incur provider usage charges. A
+Adviser defaults are `claude-fable-5-2` and `gpt-6.3-astra` at maximum effort.
+`claude-fable-5-2` needs Claude Code 2.1.290 or newer, and `gpt-6.3-astra` needs
+Codex CLI 0.171.0 or newer. Both advisers can incur provider usage charges. A
 missing model or exhausted provider does not prevent the lead from finishing.
 
 A new installation saves `toolkit-default` for each model and effort, so
