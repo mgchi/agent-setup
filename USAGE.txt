@@ -129,12 +129,18 @@ Review source links and local paths on the destination.
 
 Updates
 
+   agent-context update
+
+This pulls the clone the runtime was installed from, lists the new commits and
+reruns ./install. A pull alone changes only the clone; sessions run the
+installed copy. To review changes first, run the steps yourself:
+
    cd /path/to/agent-setup
    git pull --ff-only
    ./install
 
-Review changes before updating. The installer merges managed configuration
-sections and preserves existing private data. Restart agent sessions afterward.
+The installer merges managed configuration sections and preserves existing
+private data. Restart agent sessions afterward.
 
 Testing and recovery
 

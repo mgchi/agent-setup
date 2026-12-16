@@ -155,6 +155,7 @@ class InstallTests(unittest.TestCase):
         self.assertIsInstance(manifest['source_dirty'], bool)
         self.assertIn('instruction_copies.py', manifest['files'])
         self.assertIn('templates/workflow-skill.md', manifest['files'])
+        self.assertEqual(Path(manifest['source']), Path(install_local.__file__).resolve().parent.parent)
         for name, expected in manifest['files'].items():
             self.assertEqual(digest((runtime / name).read_text()), expected)
 

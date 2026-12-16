@@ -266,6 +266,7 @@ def build_plan(home: Path) -> InstallPlan:
     revision = subprocess.run(['git', '-C', str(TEMPLATES.parent), 'rev-parse', 'HEAD'], capture_output=True, text=True, timeout=5)
     source_status = subprocess.run(['git', '-C', str(TEMPLATES.parent), 'status', '--porcelain'], capture_output=True, text=True, timeout=5)
     manifest = {'revision': revision.stdout.strip() if revision.returncode == 0 else '',
+                'source': str(TEMPLATES.parent.parent),
                 'source_dirty': bool(source_status.stdout.strip()),
                 'files': {str(write.path.relative_to(runtime)): digest(write.text) for write in files if write.path.is_relative_to(runtime)}}
     files.append(FileWrite(path=runtime / 'installation.json', text=json.dumps(manifest, indent=2) + '\n'))

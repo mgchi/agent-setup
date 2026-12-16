@@ -18,7 +18,7 @@ from context_store import Capture, Cooldown, LocalAdapter, Memory, Project, Sett
 from agent_context import (
     CONTINUATION, Advice, CheckpointInput, HookInput, LocalCompletion, MemoryDraft, PhaseResult, UnknownRun,
     add_project, begin, brief_status, call_provider, check_advisers, checkpoint, cli_command, collect, first_project_prompt, hook, list_advisers, main, parser, read_run, release,
-    adviser_stats, client_version, cooldown_seconds, finish, local_checkpoint, provider_slot, refresh, review, run_adapter, run_path, select_providers, set_adviser, worker,
+    adviser_stats, client_version, cooldown_seconds, finish, local_checkpoint, provider_slot, refresh, review, run_adapter, run_path, select_providers, set_adviser, update_toolkit, worker,
 )
 from disclosure import DisclosureError
 from team_runtime import ADVISER_DEFAULTS, Outcome, Provider
@@ -817,6 +817,87 @@ class ProjectTests(unittest.TestCase):
         self.assertIn(str(self.repo), register())
         self.assertEqual(tomllib.loads(config.read_text())['projects'][str(self.repo)]['trust_level'], 'trusted')
         self.assertEqual(register(), '')
+
+
+class UpdateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name).resolve()
+        self.origin = self.root / 'origin'
+        self.origin.mkdir()
+        self.git(self.origin, 'init', '-q')
+        installer = self.origin / 'install'
+        installer.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$(dirname "$0")/installed-with"\n')
+        installer.chmod(0o755)
+        self.commit('First change')
+        self.clone = self.root / 'clone'
+        subprocess.run(['git', 'clone', '-q', str(self.origin), str(self.clone)], check=True, capture_output=True)
+        self.home = self.root / 'home'
+        self.runtime = self.home / '.local/share/agent-context'
+        self.record(source=str(self.clone), revision=self.git(self.clone, 'rev-parse', 'HEAD'))
+
+    def git(self, directory: Path, *args: str) -> str:
+        return subprocess.run(['git', '-C', str(directory), '-c', 'user.name=Test User', '-c', 'user.email=test@example.invalid', *args],
+                              check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, subject: str, directory: Path | None = None) -> None:
+        directory = directory or self.origin
+        self.git(directory, 'add', '-A')
+        self.git(directory, 'commit', '--allow-empty', '-qm', subject)
+
+    def record(self, **values: str) -> None:
+        atomic_text(self.runtime / 'installation.json', json.dumps({'source_dirty': False, 'files': {}, **values}))
+
+    def update(self) -> tuple[int, str]:
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            status = update_toolkit(self.runtime)
+        return status, said.getvalue()
+
+    def installed_with(self) -> list[str] | None:
+        marker = self.clone / 'installed-with'
+        return marker.read_text().split() if marker.exists() else None
+
+    def test_update_pulls_new_commits_names_them_and_installs(self) -> None:
+        self.commit('Second change')
+        status, said = self.update()
+        self.assertEqual(status, 0)
+        self.assertIn('Second change', said)
+        self.assertNotIn('First change', said)
+        self.assertEqual(self.installed_with(), ['--brief', '--home', str(self.home)])
+
+    def test_nothing_new_installs_nothing(self) -> None:
+        status, said = self.update()
+        self.assertEqual((status, self.installed_with()), (0, None))
+        self.assertIn('up to date', said)
+
+    def test_a_clone_pulled_by_hand_still_gets_installed(self) -> None:
+        self.commit('Second change')
+        self.git(self.clone, 'pull', '-q', '--ff-only')
+        status, said = self.update()
+        self.assertEqual(status, 0)
+        self.assertIn('Second change', said)
+        self.assertEqual(self.installed_with(), ['--brief', '--home', str(self.home)])
+
+    def test_the_default_home_installs_without_a_home_option(self) -> None:
+        self.commit('Second change')
+        with patch('agent_context.Path.home', return_value=self.home):
+            status, _ = self.update()
+        self.assertEqual((status, self.installed_with()), (0, ['--brief']))
+
+    def test_a_pull_that_cannot_fast_forward_installs_nothing(self) -> None:
+        self.commit('Second change')
+        self.commit('Local change', self.clone)
+        status, said = self.update()
+        self.assertEqual((status, self.installed_with()), (1, None))
+        self.assertIn('./install', said)
+
+    def test_an_installation_without_a_recorded_clone_says_what_to_run(self) -> None:
+        self.record(revision='')
+        status, said = self.update()
+        self.assertEqual((status, self.installed_with()), (1, None))
+        self.assertIn('git pull --ff-only', said)
 
 
 if __name__ == "__main__":

@@ -501,9 +501,17 @@ Installation does not authorize messages or changes in external services.
 ## Updates and recovery
 
 ```sh
+agent-context update
+```
+
+This pulls the clone your runtime was installed from, fast-forward only, lists
+the new commits and reruns `./install`. A pull alone changes only the clone:
+sessions run an installed copy, so a hook never runs a half-updated checkout.
+To review changes before they are installed, run the two steps yourself:
+
+```sh
 cd /path/to/agent-setup
 git pull --ff-only
-# Review the changes, then update the installed runtime.
 ./install
 ```
 

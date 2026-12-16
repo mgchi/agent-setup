@@ -142,6 +142,37 @@ class ProjectList(BaseModel):
     projects: list[Project]
 
 
+def update_toolkit(runtime: Path) -> int:
+    """Pull the clone this runtime was installed from, then install it."""
+    manual = 'In your clone of the toolkit, run git pull --ff-only, then ./install.'
+    try:
+        manifest = json.loads((runtime / 'installation.json').read_text())
+    except (OSError, ValueError):
+        manifest = {}
+    source = Path(manifest['source']) if isinstance(manifest, dict) and manifest.get('source') else None
+    if source is None or not (source / 'install').is_file():
+        print(f'This installation does not record its clone. {manual}', file=sys.stderr)
+        return 1
+    pull = subprocess.run(['git', '-C', str(source), 'pull', '--ff-only', '--quiet'],
+                          capture_output=True, text=True, timeout=300, check=False)
+    if pull.returncode:
+        print(f'git pull --ff-only failed in {source}. {manual}', file=sys.stderr)
+        return 1
+    installed, head = manifest.get('revision', ''), git(source, ['rev-parse', 'HEAD'])
+    if head == installed and not git(source, ['status', '--porcelain']):
+        print('Already up to date.')
+        return 0
+    known = isinstance(installed, str) and re.fullmatch(r'[0-9a-f]{40}', installed)
+    incoming = git(source, ['log', '--oneline', '--no-decorate', f'{installed}..{head}']) if known else ''
+    if incoming:
+        print(incoming, flush=True)
+    command = [str(source / 'install'), '--brief']
+    home = runtime.parents[2]
+    if home != Path.home():
+        command += ['--home', str(home)]
+    return subprocess.run(command, check=False).returncode
+
+
 def add_project(settings_path: Path, slug: str, path: Path, *, advisers: bool | None = None,
                 adviser_access: Literal["none", "selected-files"] | None = None) -> Project:
     path = path.expanduser()
@@ -1193,6 +1224,7 @@ def parser() -> argparse.ArgumentParser:
     add.add_argument('--adviser-access', choices=['none', 'selected-files'])
     add.add_argument('--brief', action='store_true', help='Show the project mode and next step.')
     project_commands.add_parser('list')
+    commands.add_parser('update', help='Pull the toolkit clone and install it.')
     adviser = commands.add_parser('adviser')
     adviser_commands = adviser.add_subparsers(dest='adviser_command', required=True)
     adviser_commands.add_parser('list').add_argument('--project')
@@ -1289,6 +1321,8 @@ def main() -> int:
                 values = change_config(options.settings, options.key, getattr(options, 'value', None))
             print(json.dumps(values, indent=2))
             return 0
+        if options.command == 'update':
+            return update_toolkit(Path(__file__).resolve().parent)
         if options.command == 'project':
             result = (add_project(options.settings, options.slug, options.path,
                                  advisers=None if options.advisers is None else options.advisers == 'on', adviser_access=options.adviser_access)
