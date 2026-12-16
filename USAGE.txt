@@ -1,4 +1,4 @@
-Agent Brief
+Agent setup
 
 A public toolkit for a local context store and Claude/Codex adviser workflow.
 This repository contains reusable code and blank templates. Keep private
@@ -11,9 +11,9 @@ client. One client is enough; advice from both models needs both clients, and
 the optional source refresh runs on Claude Code. Replace my-project and
 /path/to/project with your project name and path.
 
-   git clone https://github.com/mgchi/agent-setup.git agent-brief
-   ./agent-brief/install --brief
-   ~/.local/bin/agent-brief project add my-project /path/to/project --brief
+   git clone https://github.com/mgchi/agent-setup.git
+   ./agent-setup/install --brief
+   ~/.local/bin/agent-context project add my-project /path/to/project --brief
 
 Registering a project also saves it as trusted in Codex, so Codex starts work
 there and in its Git worktrees without stopping to ask. Codex loads a trusted
@@ -23,7 +23,7 @@ you trust. A folder you marked untrusted in Codex stays untrusted.
 Open a new session in that project. In Codex, approve the installed hooks
 in /hooks if prompted. Send a normal task. The first project prompt in each
 client emits a one-time confirmation. In the project directory, run
-~/.local/bin/agent-brief status --brief to see which client has received
+~/.local/bin/agent-context status --brief to see which client has received
 a project prompt. Use status --client codex or --client claude to check one.
 
 If needed, add ~/.local/bin to PATH in your shell startup file:
@@ -38,8 +38,8 @@ Local Conductor sessions use the same client instructions and hooks. Conductor's
 own General preferences live in Repository Settings. On upgrade, an exact
 installer-owned prompt in the legacy file is backed up and retired.
 
-Register project paths on each machine. Use agent-brief project list to see
-registrations and agent-brief status --cwd /path/to/project to inspect one.
+Register project paths on each machine. Use agent-context project list to see
+registrations and agent-context status --cwd /path/to/project to inspect one.
 Registered Git worktrees share context. Separate projects and nested repositories
 remain isolated. Personal context applies across projects; advisers are disabled
 in unregistered projects unless an explicit personal override enables them.
@@ -55,7 +55,7 @@ How it works
 
 Entry hooks load a small personal and project context packet. The lead owns edits
 and validation. Independent advisers use the toolkit's default Claude and Codex
-models at maximum effort. agent-brief adviser list shows them, adviser set
+models at maximum effort. agent-context adviser list shows them, adviser set
 chooses others your account supports, and adviser test checks that they work.
 Use --project with adviser list, set, reset or test for a project override.
 When no advisers are selected, a turn with nothing to retain checkpoints itself
@@ -88,14 +88,10 @@ project context is ~/context/workspaces/<slug>. Machine configuration lives in
 ~/.config/agent-context. The installer preserves context, custom roots, project
 registrations, preferences, unrelated settings, and lead settings.
 
-The command was agent-context until December 2026. That name still works, and
-folders, hook commands and environment variables keep it, so an update moves
-no files and Codex keeps its approval of the hooks.
-
 Empty registration headings stay out of briefings. In settings.json,
 lesson_topics maps a scope and saved lesson key to lowercase topic words.
 Matching a word retrieves the lesson on demand. For example:
-   agent-brief config set lesson_topics.personal.gauge-care '["gauge","calibration"]'
+   agent-context config set lesson_topics.personal.gauge-care '["gauge","calibration"]'
 
 Loaded context is sent to the hosted lead model you use. Privacy guards and
 sanitization reduce accidental disclosure; they cannot guarantee confidentiality.
@@ -103,7 +99,7 @@ Review outgoing artifacts and tool inputs. Keep credentials out of memory.
 
 Operating settings
 
-Use agent-brief config show to inspect operating values, defaults and bounds.
+Use agent-context config show to inspect operating values, defaults and bounds.
 Add --project sample to see a registered project's effective adviser choices.
 Use config set KEY VALUE or config reset KEY to edit the machine settings.
 Refresh permissions can live in refresh.permissions in that same file.
@@ -116,7 +112,7 @@ Supported sources are Slack, Linear, Notion, Granola, and GitHub. To enable it,
 configure a registered refresh.project, an existing nonsymlink
 refresh.resource_root, the intended sources and connectors, and a separate
 schedule. Customize the local refresh templates and scope before enabling it.
-Check agent-brief status in the refresh project for the last attempt, last
+Check agent-context status in the refresh project for the last attempt, last
 success, and source health. The session briefing reports failures and overdue
 refreshes. Set refresh.stale_after_hours to match the schedule plus grace.
 Set refresh.sources.<name>.enabled to choose sources. Each enabled source
@@ -136,13 +132,13 @@ Review source links and local paths on the destination.
 
 Updates
 
-   agent-brief update
+   agent-context update
 
 This pulls the clone the runtime was installed from, lists the new commits and
 reruns ./install. A pull alone changes only the clone; sessions run the
 installed copy. To review changes first, run the steps yourself:
 
-   cd /path/to/agent-brief
+   cd /path/to/agent-setup
    git pull --ff-only
    ./install
 

@@ -1,6 +1,6 @@
 # Code of Conduct
 
-Help make Agent Brief a useful, welcoming project for contributors of different
+Help make Agent Setup a useful, welcoming project for contributors of different
 backgrounds and experience levels.
 
 - Treat people respectfully. Critique the work and explain your reasoning.
