@@ -526,11 +526,12 @@ def cli_command(settings_path: Path = SETTINGS_PATH) -> str:
 def local_completion_instruction(run: Run, directory: Path, settings_path: Path, *, reminder: bool = False) -> str:
     bundle = shlex.quote(str(directory / "task-inputs" / "local.json"))
     lead_in = ("No advisers selected. Stage" if reminder else
-               "No advisers selected. A turn with nothing to retain checkpoints itself when you stop. "
-               "To retain a preference, decision or lesson, stage")
+               "No advisers selected. This turn needs no context command unless it yields a preference, decision or "
+               "lesson to keep: the run closes itself when you stop. Only to keep one, stage")
     return (f"{lead_in} the outgoing answer in the local JSON file "
             f"(answer, optional sanitized request, evidence, checkpoint). Run {cli_command(settings_path)} "
-            f"checkpoint --run {run.run_id} --local-file {bundle}, then finish --run {run.run_id} with the same CLI.")
+            f"checkpoint --run {run.run_id} --local-file {bundle}, then finish --run {run.run_id} with the same CLI, "
+            "each as its own command.")
 
 
 def receipt(store: Store, run_id: str, *, packet: Packet | None = None,

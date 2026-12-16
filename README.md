@@ -405,7 +405,8 @@ Set `--adviser-access none` on the project to turn off file selection.
 Run review and local completion inputs belong in `<context-root>/local/runs/<run-id>/task-inputs/`.
 After capture, prefer a deletion-only patch to remove those individual regular
 files. A bare `rm -- <files>` is also supported, subject to the client's command
-policy. Directory listings stay local; recursive cleanup,
+policy. Directory listings and a plain `grep` whose every file operand is
+private stay local; recursive cleanup,
 globs, mixed public/private patches and deletion of canonical context are not
 exempted. Shell pipelines, redirects and substitutions do not gain a private
 operation exemption. Symlinked executables in simple commands are resolved and

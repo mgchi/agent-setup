@@ -217,6 +217,21 @@ class ToolPrivacyTests(unittest.TestCase):
         self.assertEqual(guard(self.index, self.repo, 'exec_command', {
             'cmd': f'rm -f -- {shlex.quote(str(target))}'}), '')
 
+    def test_a_plain_search_of_private_context_is_local(self) -> None:
+        folder = shlex.quote(str(self.context))
+        name = shlex.quote(str(self.private_file))
+        for command in (f'grep -ril privaterecord001 {folder}', f'/usr/bin/grep -n privaterecord001 {name}',
+                        f'grep -c -- privaterecord001 {name}'):
+            with self.subTest(command=command):
+                self.assertEqual(guard(self.index, self.repo, 'Bash', {'command': command}), '')
+        refused = (f'grep -ril privaterecord001 {folder} | head', f'grep -ril privaterecord001 {folder}; other-command',
+                   f'grep -ril privaterecord001 {folder} {self.repo}', f'grep -f {name} {folder}',
+                   f'grep -R privaterecord001 {folder}', f'grep --include=*.md -r privaterecord001 {folder}',
+                   f'grep -r privaterecord001 {folder} > out.txt', f'grep {name}')
+        for command in refused:
+            with self.subTest(command=command):
+                self.assertTrue(guard(self.index, self.repo, 'Bash', {'command': command}))
+
     def test_cleanup_exemption_is_limited_to_plain_files_in_run_task_inputs(self) -> None:
         target = self.task_input()
         directory = target.parent / 'directory'

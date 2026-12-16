@@ -21,7 +21,7 @@ When reviewing changed code, remove comments that repeat it or describe behavior
 
 ## Completion without advisers
 
-When the receipt selects no advisers and the turn leaves nothing to retain, stop: the hook screens the final answer and checkpoints the run. To retain a preference, decision or lesson, or when the hook asks for a checkpoint, put the outgoing candidate in `task-inputs/local.json` under that run. The minimum JSON is `{"answer":"The fixture check passed."}`. Add `evidence` for separate outgoing evidence, `request` for a sanitized restatement if the original was withheld, and `checkpoint` for supported memory drafts or a note. Run the receipt's `checkpoint --local-file` command, remove the individual input after it succeeds, then run `finish --run <id>`. This path screens the full text locally and creates no adviser review.
+When the receipt selects no advisers and the turn leaves nothing to retain, stop without running a context command: the hook screens the final answer and checkpoints the run. Only to retain a preference, decision or lesson, or when the hook asks for a checkpoint, put the outgoing candidate in `task-inputs/local.json` under that run. The minimum JSON is `{"answer":"The fixture check passed."}`. Add `evidence` for separate outgoing evidence, `request` for a sanitized restatement if the original was withheld, and `checkpoint` for supported memory drafts or a note. Run the receipt's `checkpoint --local-file` command, remove the individual input after it succeeds, then run `finish --run <id>`, each as its own bare command. This path screens the full text locally and creates no adviser review.
 
 ## Selected advisers
 

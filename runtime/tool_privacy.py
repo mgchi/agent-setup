@@ -148,6 +148,11 @@ def private_command(command: str, cwd: Path, index: DisclosureIndex) -> bool:
     if executable in {'ls', '/bin/ls', '/usr/bin/ls'}:
         arguments = local_arguments(words[1:], 'laAdh1t')
         return arguments is not None and all(private(path_at(word, cwd), index) for word in arguments)
+    if executable in {'grep', '/usr/bin/grep'}:
+        # The first operand is the pattern; without a file operand grep would read standard input.
+        arguments = local_arguments(words[1:], 'rilnEFwchHovsx')
+        return (arguments is not None and len(arguments) > 1
+                and all(private(path_at(word, cwd), index) for word in arguments[1:]))
     cli = str(installed_cli())
     if executable in {'agent-context', cli} and len(words) > 1:
         offset = 1
