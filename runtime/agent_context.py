@@ -31,7 +31,7 @@ from operating_config import ConfigError, change_config, show_config
 from repository_evidence import selected_files
 from team_runtime import ADVISER_DEFAULTS, FOLLOW_DEFAULT, Outcome, Provider, invoke, resolve_provider
 from disclosure import DisclosureError, DisclosureIndex, RawScanner, build_index, regular
-from tool_privacy import denial, guard, installed_cli, staged
+from tool_privacy import COMMANDS, denial, guard, installed_cli, staged
 from instruction_copies import export_instruction_bundle
 import migrate_local
 
@@ -1092,7 +1092,7 @@ def brief_status(store: Store, settings_path: Path, cwd: Path, client: str | Non
         return "This repository uses its own workflow."
     project = store.settings.project(store.scope(cwd))
     if not project:
-        return "Personal context only. Register this project with agent-context project add <project-name> ."
+        return f"Personal context only. Register this project with {COMMANDS[0]} project add <project-name> ."
     mode = "automatic advisers on" if project.advisers else "context only"
     label = f"{project.slug} ({mode})."
     clients = [client] if client else CLIENT_NAMES
@@ -1204,7 +1204,7 @@ def setting(pattern: str) -> Callable[[str], str]:
 
 
 def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(description=__doc__)
+    root = argparse.ArgumentParser(prog=COMMANDS[0], description=__doc__)
     root.add_argument("--settings", type=Path, default=SETTINGS_PATH)
     commands = root.add_subparsers(dest="command", required=True)
     config = commands.add_parser('config').add_subparsers(dest='config_command', required=True)

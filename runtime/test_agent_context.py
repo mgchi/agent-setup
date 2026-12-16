@@ -280,10 +280,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("Context workflow receipt", response["hookSpecificOutput"]["additionalContext"])
         self.assertIn("Waiting", brief_status(self.store, self.settings_path, self.cwd, "codex"))
 
+    def test_help_and_the_registration_hint_name_the_command(self) -> None:
+        self.assertTrue(parser().format_usage().startswith("usage: agent-brief "))
+        self.assertIn("agent-brief project add", brief_status(self.store, self.settings_path, self.root))
+
     def test_completion_instructions_use_the_launcher_of_the_running_installation(self) -> None:
         runtime = self.root / ".local/share/agent-context/tool_privacy.py"
         with patch("tool_privacy.__file__", str(runtime)):
-            self.assertIn(str(self.root / ".local/bin/agent-context"), cli_command(self.settings_path))
+            self.assertIn(str(self.root / ".local/bin/agent-brief"), cli_command(self.settings_path))
 
     def test_team_directives_after_an_unclosed_tag_are_honored(self) -> None:
         self.assertEqual(len(read_run(self.store, self.start(turn="default")).providers), 2)

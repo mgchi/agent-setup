@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping improve Agent Setup. Focused pull requests and reproducible
+Thanks for helping improve Agent Brief. Focused pull requests and reproducible
 bug reports make this project easier to maintain.
 
 ## Before you start
@@ -60,7 +60,7 @@ call from an isolated installation of your change:
 
 ```sh
 ./install --home /absolute/path/to/test-home
-/absolute/path/to/test-home/.local/bin/agent-context adviser test
+/absolute/path/to/test-home/.local/bin/agent-brief adviser test
 ```
 
 ## Changes we can review

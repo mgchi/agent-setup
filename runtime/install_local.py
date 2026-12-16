@@ -248,6 +248,8 @@ def merge_hooks(document: JsonDocument, client: Literal['claude', 'codex'], cli:
 def build_plan(home: Path) -> InstallPlan:
     home = home.expanduser().resolve()
     runtime = home / '.local/share/agent-context'
+    # Hooks keep the earlier command name: Codex approves a hook by its exact command,
+    # so a new path would make every user approve the hooks again.
     cli = home / '.local/bin/agent-context'
     config_path = home / '.config/agent-context/settings.json'
     settings_text = existing_text(config_path)
@@ -273,6 +275,7 @@ def build_plan(home: Path) -> InstallPlan:
     launcher = ('#!/bin/sh\nset -eu\numask 077\n'
                 f'exec {shlex.quote(str(runtime / ".venv/bin/python"))} {shlex.quote(str(runtime / "agent_context.py"))} --settings {shlex.quote(str(config_path))} "$@"\n')
     files.append(FileWrite(path=cli, text=launcher, mode=0o700))
+    files.append(FileWrite(path=home / '.local/bin/agent-brief', text=launcher, mode=0o700))
 
     claude_path = home / '.claude/settings.json'
     claude = merge_hooks(read_json(claude_path), 'claude', cli)
@@ -403,7 +406,7 @@ def adviser_notes(settings: Settings) -> list[str]:
         default = ADVISER_DEFAULTS.get(provider.name)
         if default and provider.model not in (FOLLOW_DEFAULT, default.model):
             notes.append(f'The {provider.name} adviser is pinned to {provider.model}; the default is now {default.model}. '
-                         f'Run "agent-context adviser reset {provider.name}" to follow defaults.')
+                         f'Run "agent-brief adviser reset {provider.name}" to follow defaults.')
     return notes
 
 
@@ -517,8 +520,8 @@ def main() -> None:
         return
     result = install(arguments.home, seed_path=arguments.seed, activate=arguments.activate)
     if arguments.brief:
-        cli = shlex.quote(str(arguments.home / '.local/bin/agent-context'))
-        print('Agent Setup installed.')
+        cli = shlex.quote(str(arguments.home / '.local/bin/agent-brief'))
+        print('Agent Brief installed.')
         print(f'To register a project, run {cli} project add my-project /path/to/project --brief')
         for note in result.notes:
             print(note)

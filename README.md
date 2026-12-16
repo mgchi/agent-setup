@@ -1,4 +1,4 @@
-# Agent Setup
+# Agent Brief
 
 [![Checks](https://github.com/mgchi/agent-setup/actions/workflows/ci.yml/badge.svg)](https://github.com/mgchi/agent-setup/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -47,9 +47,9 @@ Choose a short project name and the path to the repository where you want to
 work. Replace `my-project` and `/path/to/project` below.
 
 ```sh
-git clone https://github.com/mgchi/agent-setup.git
-./agent-setup/install --brief
-~/.local/bin/agent-context project add my-project /path/to/project --brief
+git clone https://github.com/mgchi/agent-setup.git agent-brief
+./agent-brief/install --brief
+~/.local/bin/agent-brief project add my-project /path/to/project --brief
 ```
 
 Registering a project also saves it as trusted in Codex. Codex then starts
@@ -68,7 +68,7 @@ You're ready.”** New registrations start with context alone.
 If your client hides hook messages, check from the project directory:
 
 ```sh
-~/.local/bin/agent-context status --brief
+~/.local/bin/agent-brief status --brief
 ```
 
 This names the project and the clients whose prompt hooks have run. To check
@@ -76,7 +76,7 @@ one client, use `status --client codex` or `status --client claude`. While
 waiting, it gives the next step. Running a manual task or opening a session
 alone does not create a prompt receipt.
 
-The remaining examples use `agent-context` on your PATH. Add
+The remaining examples use `agent-brief` on your PATH. Add
 `export PATH="$HOME/.local/bin:$PATH"` to your shell startup file if needed.
 
 The installer uses Python 3.14 and pinned dependencies. It adds runtime commands,
@@ -95,7 +95,7 @@ The workflow asks the lead to checkpoint supported preferences and decisions.
 It also recognizes standalone statements such as “I want my workflow to stay
 predictable.” The lead checks that the complete statement describes a standing
 preference. One-task requests stay in the current task.
-Check `agent-context status --cwd /absolute/path/to/project` and review the local
+Check `agent-brief status --cwd /absolute/path/to/project` and review the local
 context files to confirm what was retained. Model compliance and client hook
 support affect automatic capture; the store is editable and inspectable.
 
@@ -132,8 +132,8 @@ answer. A local completion with separate evidence can look like this:
 {"answer": "The sample export passed.", "evidence": "The exported file contained both fixture records."}
 ```
 
-Run `agent-context checkpoint --run <id> --local-file <file>`, delete that
-individual input after success, then run `agent-context finish --run <id>`.
+Run `agent-brief checkpoint --run <id> --local-file <file>`, delete that
+individual input after success, then run `agent-brief finish --run <id>`.
 The checkpoint screens the original task, answer and evidence locally. Supply
 a sanitized `request` if the original task was withheld. An optional
 `checkpoint` object accepts the same memory drafts and note as `--file`.
@@ -155,11 +155,11 @@ a model keeps it, and `./install` says when a saved model differs from the
 default. Choose and check models with:
 
 ```sh
-agent-context adviser list                           # models, effort, and client releases
-agent-context adviser set codex --model gpt-6-astra  # pin a model your account supports
-agent-context adviser set claude --effort high
-agent-context adviser reset codex                    # follow the toolkit default again
-agent-context adviser test                           # one small real call per adviser
+agent-brief adviser list                           # models, effort, and client releases
+agent-brief adviser set codex --model gpt-6-astra  # pin a model your account supports
+agent-brief adviser set claude --effort high
+agent-brief adviser reset codex                    # follow the toolkit default again
+agent-brief adviser test                           # one small real call per adviser
 ```
 
 `adviser list` flags a client that is too old for the default model. `adviser
@@ -167,7 +167,7 @@ test` uses each adviser's model and effort exactly as a task would.
 
 Add `--project my-project` to `adviser list`, `set`, `reset`, or `test`
 to inspect or change a registered project's choices. For example,
-`agent-context adviser set codex --project my-project --effort high` changes
+`agent-brief adviser set codex --project my-project --effort high` changes
 only that project's Codex effort. A project reset inherits the machine
 settings. An explicit `team-codex-model:` or `team-codex-effort:` line takes
 precedence for one task. Saved effort accepts low, medium, high, xhigh, max,
@@ -183,7 +183,7 @@ provider is the default. Set `adviser_concurrency.codex` or
 `adviser_concurrency.claude` to allow up to four. Additional slots can
 increase usage. Adjust `adviser_cooldowns` by failure kind when needed.
 
-`agent-context adviser stats` counts busy outcomes and successful replies
+`agent-brief adviser stats` counts busy outcomes and successful replies
 received after a wait expired or after the lead checkpointed. It samples
 retained assessments and their latest reviews. Timing counts use receipts
 written by versions that record reply arrival.
@@ -196,7 +196,7 @@ New projects start with advisers off. To enable automatic advice for a project,
 register it with the following option.
 
 ```sh
-agent-context project add my-project /absolute/path/to/project --advisers on
+agent-brief project add my-project /absolute/path/to/project --advisers on
 ```
 
 Use `--advisers off` to turn it off again. Re-registering a project without the
@@ -245,7 +245,13 @@ refresh is a separate workflow.
 | `~/.config/agent-context/settings.json` | Machine settings and registrations |
 | `~/.config/agent-context/backups/` | Configuration backups and manifests |
 | `~/.local/share/agent-context/` | Installed runtime and Python environment |
-| `~/.local/bin/agent-context` | Command entry point |
+| `~/.local/bin/agent-brief` | Command entry point |
+| `~/.local/bin/agent-context` | The same command under its earlier name; the hooks call it |
+
+Until December 2026 this project was Agent Setup and its command was
+`agent-context`. That command still works. Folders, hook commands and
+environment variables keep the earlier name, so an update moves no files and
+Codex keeps its approval of the hooks.
 
 Defaults cap an entry packet at 8,000 characters, retain captures for 7 days and
 runs for 14 days, and limit local storage to 256 MiB. The memory database has an
@@ -256,12 +262,12 @@ runs for 14 days, and limit local storage to 256 MiB. The memory database has an
 Inspect effective values, defaults, stored overrides, and accepted bounds:
 
 ```sh
-agent-context config show --project my-project
-agent-context config show refresh.max_window_days
-agent-context config set refresh.sources.slack.enabled false
-agent-context config set refresh.incremental_budget_usd 5.50
-agent-context config set lesson_topics.personal.gauge-care '["gauge","calibration"]'
-agent-context config reset refresh.sources.slack.enabled
+agent-brief config show --project my-project
+agent-brief config show refresh.max_window_days
+agent-brief config set refresh.sources.slack.enabled false
+agent-brief config set refresh.incremental_budget_usd 5.50
+agent-brief config set lesson_topics.personal.gauge-care '["gauge","calibration"]'
+agent-brief config reset refresh.sources.slack.enabled
 ```
 
 Changes use the install lock, validate the machine settings, and replace the
@@ -314,8 +320,8 @@ scanner indexes it.
 
 Packets expose full-byte source hashes and explicitly name omitted or shortened
 sources. Read required source material when an excerpt is insufficient. After
-updating an authoritative source, run `agent-context refresh --run <id>` and read
-the current packet before checkpointing. `agent-context finish --run <id>` checks
+updating an authoritative source, run `agent-brief refresh --run <id>` and read
+the current packet before checkpointing. `agent-brief finish --run <id>` checks
 the checkpoint against current sources and the local checkout, including dirty
 and untracked content. It does not attest remote synchronization, hosted checks,
 deployment, or resource cleanup. A changed finalized run needs a new checkpoint
@@ -345,7 +351,7 @@ Optional `source_max_age_days` maps registered source paths to freshness limits.
 These measure file age, not truth. `knowledge_revision` records the product Git
 revision last reconciled with canonical knowledge; a different checkout produces
 a visible warning. Update it deliberately after reconciling current facts.
-`agent-context status` reports source ages, omissions, freshness warnings, memory
+`agent-brief status` reports source ages, omissions, freshness warnings, memory
 kinds, review-due entries, retained runs/checkpoints, installation revision, and
 runtime file drift. Retained run counts are a bounded sample, not lifetime usage.
 
@@ -379,7 +385,7 @@ apply. The default remains `advisory`.
 For an existing canonical update helper, private settings may register a
 `local_adapters` entry with a registered `project`, absolute standalone Python
 `script`, its `sha256`, and allowed `verbs`. Invoke it with
-`agent-context adapter <name> <verb> <arguments...>` from that project. The runtime
+`agent-brief adapter <name> <verb> <arguments...>` from that project. The runtime
 checks project scope, the verb, file type and current hash before running the
 helper through its isolated Python interpreter, with a two-minute timeout and
 the helper's exit status. Changed scripts require deliberate review and a new
@@ -402,9 +408,9 @@ reduce accidental disclosure, but neither guarantees confidentiality. Review
 outgoing tool inputs, files, issues, pull requests, and messages.
 
 **Selected repository evidence is off by default.** A project owner can enable
-it with `agent-context project add my-project /path/to/repo --adviser-access
+it with `agent-brief project add my-project /path/to/repo --adviser-access
 selected-files`. For an individual review, add `--repo-file src/example.py`
-to the usual `agent-context review` command. Repeat the option for up to
+to the usual `agent-brief review` command. Repeat the option for up to
 eight explicitly chosen files. The lead sends their committed UTF-8 text
 from one HEAD revision to the selected hosted providers. Review the named
 files and ensure the project permits sharing them before submitting.
@@ -437,8 +443,8 @@ See [SECURITY.md](SECURITY.md) for reporting a vulnerability privately.
 Register each project using its own slug and path:
 
 ```sh
-agent-context project add another-project /absolute/path/to/another-project
-agent-context project list
+agent-brief project add another-project /absolute/path/to/another-project
+agent-brief project list
 ```
 
 On another computer, clone this repository, install, authenticate the CLIs, and
@@ -460,7 +466,7 @@ existing nonsymlink `refresh.resource_root`, your intended sources and
 connectors, and a separate schedule. Customize the local templates and retrieval
 scope first. Daily local maintenance and external-source refresh are separate.
 
-`agent-context status --cwd /path/to/project` shows the latest attempt, last
+`agent-brief status --cwd /path/to/project` shows the latest attempt, last
 full success, age in hours, and source outcomes for the refresh project. Its
 session briefing names failed sources and the next action. A daily schedule
 has two hours of grace by default. Set `refresh.stale_after_hours` to the
@@ -507,7 +513,7 @@ Installation does not authorize messages or changes in external services.
 ## Updates and recovery
 
 ```sh
-agent-context update
+agent-brief update
 ```
 
 This pulls the clone your runtime was installed from, fast-forward only, lists
@@ -516,7 +522,7 @@ sessions run an installed copy, so a hook never runs a half-updated checkout.
 To review changes before they are installed, run the two steps yourself:
 
 ```sh
-cd /path/to/agent-setup
+cd /path/to/agent-brief
 git pull --ff-only
 ./install
 ```
@@ -567,9 +573,9 @@ instruction sections; installation alone preserves unrelated hooks.
 repository-specific overrides as well as user settings.
 
 ```sh
-agent-context migrate /private/path/migration.json
-agent-context migrate /private/path/migration.json --apply --backup-root /private/path/backups
-agent-context migrate --restore /private/path/backups/migration-ID/migration.json
+agent-brief migrate /private/path/migration.json
+agent-brief migrate /private/path/migration.json --apply --backup-root /private/path/backups
+agent-brief migrate --restore /private/path/backups/migration-ID/migration.json
 ```
 
 Preview is the default. Apply removes exact selected entries and creates guarded
@@ -578,7 +584,7 @@ overwriting them. Unknown hooks, resource scripts, Git guards, private data and
 schedules are preserved. Inspect and migrate those integrations explicitly.
 This is migration of selected owned configuration, not a full uninstall.
 
-`agent-context privacy --cwd /absolute/path/to/project` checks actual staged Git
+`agent-brief privacy --cwd /absolute/path/to/project` checks actual staged Git
 blobs without requiring a client tool hook. It can be chained from an existing
 pre-commit hook; preserve other guards and hook-manager configuration. Review
 public prose and screenshots separately because copied-text checks cannot detect

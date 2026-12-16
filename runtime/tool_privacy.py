@@ -33,11 +33,19 @@ def denial(category: str) -> str:
         'permissionDecisionReason': f'Local disclosure guard blocked this operation ({safe}).'}})
 
 
-def installed_cli() -> Path:
+# The command's name, then the earlier name that hooks and folders keep.
+COMMANDS = ('agent-brief', 'agent-context')
+
+
+def installed_bin() -> Path:
     runtime = Path(__file__).resolve().parent
     if runtime.parts[-3:] == ('.local', 'share', 'agent-context'):
-        return runtime.parents[1] / 'bin/agent-context'
-    return Path.home() / '.local/bin/agent-context'
+        return runtime.parents[1] / 'bin'
+    return Path.home() / '.local/bin'
+
+
+def installed_cli() -> Path:
+    return installed_bin() / COMMANDS[0]
 
 
 def strings(value: JsonValue) -> list[str]:
@@ -153,8 +161,7 @@ def private_command(command: str, cwd: Path, index: DisclosureIndex) -> bool:
         arguments = local_arguments(words[1:], 'rilnEFwchHovsx')
         return (arguments is not None and len(arguments) > 1
                 and all(private(path_at(word, cwd), index) for word in arguments[1:]))
-    cli = str(installed_cli())
-    if executable in {'agent-context', cli} and len(words) > 1:
+    if executable in {*COMMANDS, *(str(installed_bin() / name) for name in COMMANDS)} and len(words) > 1:
         offset = 1
         if words[offset] == '--settings' or words[offset].startswith('--settings='):
             if words[offset] == '--settings':
