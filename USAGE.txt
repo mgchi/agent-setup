@@ -38,6 +38,10 @@ Local Conductor sessions use the same client instructions and hooks. Conductor's
 own General preferences live in Repository Settings. On upgrade, an exact
 installer-owned prompt in the legacy file is backed up and retired.
 
+Conductor ends a Claude Code turn at its turn cap. Shortly before that, the hook
+tells Claude to run sleep 60 in the background and end its turn with a short
+note. The timer starts a new turn with a full budget and Claude continues.
+
 Register project paths on each machine. Use agent-context project list to see
 registrations and agent-context status --cwd /path/to/project to inspect one.
 Registered Git worktrees share context. Separate projects and nested repositories

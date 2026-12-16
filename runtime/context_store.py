@@ -768,6 +768,9 @@ class Store:
                 CREATE TABLE IF NOT EXISTS capture (run_id TEXT PRIMARY KEY, created REAL NOT NULL, payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS cooldown (identity TEXT PRIMARY KEY, until REAL NOT NULL, payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS session (key TEXT PRIMARY KEY, updated REAL NOT NULL, payload TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS handoff (key TEXT PRIMARY KEY, updated REAL NOT NULL, prompt TEXT NOT NULL,
+                    calls INTEGER NOT NULL, cap INTEGER NOT NULL, reminded INTEGER NOT NULL DEFAULT 0,
+                    waiting TEXT NOT NULL DEFAULT '', handoffs INTEGER NOT NULL DEFAULT 0);
                 CREATE TABLE IF NOT EXISTS outbox (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS preference_import (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
             """)
@@ -966,6 +969,7 @@ class Store:
             connection.execute("DELETE FROM memory WHERE expires>0 AND expires<=?", (now,))
             connection.execute("DELETE FROM capture WHERE created<?", (now - self.settings.capture_days * 86400,))
             connection.execute("DELETE FROM session WHERE updated<?", (now - self.settings.run_days * 86400,))
+            connection.execute("DELETE FROM handoff WHERE updated<?", (now - self.settings.run_days * 86400,))
             connection.execute("DELETE FROM cooldown WHERE until<=?", (now,))
         with contextlib.closing(sqlite3.connect(self.db, timeout=5)) as connection:
             connection.execute("VACUUM")

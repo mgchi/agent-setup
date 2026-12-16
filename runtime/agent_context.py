@@ -34,6 +34,7 @@ from disclosure import DisclosureError, DisclosureIndex, RawScanner, build_index
 from tool_privacy import denial, guard, installed_cli, staged
 from instruction_copies import export_instruction_bundle
 import migrate_local
+import turn_handoff
 
 SETTINGS_PATH = Path.home() / ".config/agent-context/settings.json"
 SCRIPT = Path(__file__).resolve()
@@ -383,6 +384,9 @@ class HookInput(BaseModel):
     last_assistant_message: str | None = ""
     tool_name: str = ""
     tool_input: JsonValue = None
+    prompt_id: str | None = ""
+    agent_id: str | None = ""
+    background_tasks: JsonValue = None
 
 
 def disclosure_index(store: Store) -> DisclosureIndex:
@@ -1106,10 +1110,23 @@ def brief_status(store: Store, settings_path: Path, cwd: Path, client: str | Non
 
 
 def hook(store: Store, settings_path: Path, event: HookInput, client: str) -> str:
+    # A subagent's turns do not count against the chat's cap, so only the main agent hands off.
+    handing, prompt_id = client == "claude" and not event.agent_id, event.prompt_id or ""
     if event.hook_event_name == "PreToolUse":
-        return guard(disclosure_index(store), Path(event.cwd or os.getcwd()), event.tool_name, event.tool_input)
+        refusal = turn_handoff.before_tool(store, event.session_id, prompt_id, event.tool_name, event.tool_input) if handing else ""
+        return guard(disclosure_index(store), Path(event.cwd or os.getcwd()), event.tool_name, event.tool_input) or refusal
     if os.environ.get("AGENT_CONTEXT_WORKER") == "1" or os.environ.get("AGENT_CONTEXT_REFRESH") == "1":
         return ""
+    if handing and event.hook_event_name == "Stop":
+        handoff = turn_handoff.at_stop(store, event.session_id, prompt_id, event.background_tasks)
+        # A hand-off stop keeps the run open: the turn the timer starts finishes it.
+        if handoff == "handed":
+            return ""
+        if handoff == "stalled":
+            return json.dumps({"decision": "block", "reason": turn_handoff.STALLED})
+    if handing and event.hook_event_name == "UserPromptSubmit" and turn_handoff.at_prompt(
+            store, event.session_id, prompt_id, bool(BACKGROUND_NOTICE.fullmatch(event.prompt))):
+        return json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": turn_handoff.WOKE}})
     cwd = Path(event.cwd or os.getcwd()).expanduser().resolve()
     excluded = orchestration_excluded(store.settings, cwd)
     if event.hook_event_name == "SessionStart":

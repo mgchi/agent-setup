@@ -26,6 +26,8 @@ knowledge and account settings stay in your own directories.
   state, with isolated installation and repeat-install checks.
 - **Temporary adviser sessions.** Claude workers use `--no-session-persistence`;
   Codex workers use `--ephemeral`.
+- **Long Conductor turns keep going.** Before Conductor's turn cap ends a Claude
+  Code turn, Claude hands the work to a fresh turn and continues.
 
 This is an early release. macOS has been exercised locally. The CI matrix checks
 the isolated runtime on macOS and Linux; native Windows is unsupported. Conductor
@@ -234,6 +236,29 @@ creates starter files; it does not research the repository or maintain its
 product knowledge automatically. Link to existing authoritative documents and
 keep those documents current. Scheduled cleanup bounds storage; optional source
 refresh is a separate workflow.
+
+### Long turns in Conductor
+
+Conductor starts each Claude Code chat with a turn cap (`--max-turns=1000`) and
+shows "Reached maximum number of turns" when one prompt uses it up. A background
+task that finishes after a turn has ended starts a new turn, and each turn has
+its own cap. The toolkit uses that to hand a long turn over:
+
+- It counts the main agent's tool calls for each prompt. Parallel calls share a
+  turn, so the count runs ahead of the real turn count.
+- With a tenth of the cap left (900 calls of 1,000), it refuses further tool
+  calls and tells Claude to run `sleep 60` in the background, then end its turn
+  with a short note on what is done and what comes next.
+- When the timer finishes, Claude continues from that note with a full budget.
+  The conversation stays in context, so the refused call simply runs then.
+- A stop past that point with no timer running is blocked once, so a chat never
+  waits for a wake-up that cannot come.
+- After 10 hand-offs in a row with no message from you, the toolkit steps aside
+  and Conductor's cap applies again. That bounds a runaway loop.
+
+This applies only to the main Claude Code agent of a Conductor chat. Terminal
+sessions, one-shot `claude -p` runs, subagents and Codex are untouched, and
+there is nothing to configure.
 
 ### Where things live
 
