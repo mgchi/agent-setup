@@ -1,0 +1,64 @@
+"""The documentation names commands that parse, current defaults and files that exist."""
+
+import contextlib
+import io
+import json
+import re
+import shlex
+import unittest
+from pathlib import Path
+
+from agent_context import parser
+from context_store import Settings
+from operating_config import option_catalog
+
+ROOT = Path(__file__).parent.parent
+PAGES = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "SECURITY.md", ROOT / "CODE_OF_CONDUCT.md",
+         *sorted((ROOT / "docs").glob("*.md")), *sorted((ROOT / "experiments").glob("*.md"))]
+
+
+def shown(default: str | int | float | bool | list[str] | None) -> str:
+    if default in (None, ""):
+        return "none"
+    if isinstance(default, float) and default.is_integer():
+        default = int(default)
+    return json.dumps(default).strip('"')
+
+
+class DocumentationTests(unittest.TestCase):
+    def test_every_command_in_a_shell_example_parses(self) -> None:
+        checked = 0
+        for page in PAGES:
+            for block in re.findall(r"```sh\n(.*?)```", page.read_text(), re.DOTALL):
+                for line in block.replace("\\\n", " ").splitlines():
+                    words = shlex.split(line, comments=True)
+                    if not words or Path(words[0]).name != "glow-up":
+                        continue
+                    checked += 1
+                    with self.subTest(page=page.name, line=line.strip()), contextlib.redirect_stderr(io.StringIO()):
+                        try:
+                            parser().parse_args(words[1:])
+                        except SystemExit:
+                            self.fail("The documented command does not parse.")
+        self.assertGreater(checked, 20)
+
+    def test_settings_page_lists_every_operating_key_with_its_default(self) -> None:
+        rows = [line for line in (ROOT / "docs/settings.md").read_text().splitlines() if line.startswith("| `")]
+        families = {"adviser_concurrency": "adviser_concurrency.<provider>", "adviser_cooldowns": "adviser_cooldowns.<kind>"}
+        for key, option in option_catalog(Settings(), {}).items():
+            family, _, rest = key.partition(".")
+            name = families.get(family, key)
+            if key.startswith("refresh.sources."):
+                name = "refresh.sources.<name>." + key.rsplit(".", 1)[1]
+            default = f"{rest} {shown(option.default)}" if family == "adviser_cooldowns" else shown(option.default)
+            with self.subTest(key=key):
+                row = next((line for line in rows if line.startswith(f"| `{name}` |")), "")
+                self.assertRegex(row, rf"(?<![\w.-]){re.escape(default)}(?![\w.-])")
+
+    def test_relative_links_point_at_files_in_the_repository(self) -> None:
+        for page in PAGES:
+            for target in re.findall(r"\]\(([^)#\s]+)", page.read_text()):
+                if "://" in target:
+                    continue
+                with self.subTest(page=page.name, target=target):
+                    self.assertTrue((page.parent / target).exists())

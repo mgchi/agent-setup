@@ -1,18 +1,19 @@
 # Contributing
 
-Thanks for helping improve Agent Setup. Focused pull requests and reproducible
-bug reports make this project easier to maintain.
+Thanks for helping improve Glow Up. Small pull requests and bug reports that
+someone else can reproduce are the easiest to merge.
 
 ## Before you start
 
-For a bug, search existing issues and include a small, sanitized reproduction.
-For a substantial behavior change, open an issue or discussion explaining the
-problem and proposed result before building it. Documentation corrections and
-small fixes can go straight to a pull request.
+- **Bug:** search the existing issues, then include a small reproduction with
+  made-up data.
+- **Larger change:** open an issue or discussion first. Describe the problem
+  and the result you want.
+- **Docs fix or small fix:** go straight to a pull request.
 
-Never include private context, tokens, transcripts, database files, backup files,
-or account configuration. Use fictional projects and temporary directories in
-examples. Report security problems through [SECURITY.md](SECURITY.md).
+Never include private context, tokens, transcripts, database files, backup
+files or account configuration. Use fictional projects and temporary folders
+in examples. Report security problems through [SECURITY.md](SECURITY.md).
 
 ## Development
 
@@ -23,12 +24,12 @@ The project uses Python 3.14 and the versions in `requirements.txt`.
 ./scripts/check
 ```
 
-The check script installs into a temporary directory, runs the unit suite, and
-checks repeat-install behavior. It never activates scheduled jobs. Its temporary
-files are removed when it exits. Existing model accounts are not needed for the
-test suite, and tests must not make paid model calls or access live user data.
+This installs into a temporary folder, runs the unit tests and checks that a
+second install changes nothing. It leaves your own setup alone, schedules no
+job and removes its files when it exits. The tests need no model account. They
+must never make a paid call or read real user data.
 
-For an installation you want to inspect afterward:
+To keep an installation around for inspection:
 
 ```sh
 ./install --home /absolute/path/to/test-home
@@ -40,46 +41,83 @@ For an installation you want to inspect afterward:
 
 | Area | Responsibility |
 | --- | --- |
-| `runtime/agent_context.py` | CLI and hook entry points |
-| `runtime/context_store.py` | Settings, project resolution, and local memory |
-| `runtime/team_runtime.py` | Adviser processes, waits, and failure handling |
-| `runtime/install_local.py` | Managed installation and configuration rollback |
+| `runtime/agent_context.py` | Commands and hook entry points |
+| `runtime/context_store.py` | Settings, project lookup and local memory |
+| `runtime/team_runtime.py` | Adviser processes, waits and failure handling |
+| `runtime/install_local.py` | Installation and configuration rollback |
+| `runtime/operating_config.py` | `config show`, `set` and `reset` |
 | `runtime/codex_trust.py` | Saved Codex trust for registered projects |
 | `runtime/disclosure.py`, `runtime/tool_privacy.py` | Disclosure checks |
-| `runtime/refresh_context.py` | Optional source refresh and local maintenance |
-| `runtime/templates/` | Generic installed instructions and skills |
-| `runtime/test_*.py` | Unit and regression coverage |
+| `runtime/turn_handoff.py` | Hand-off of long Conductor turns |
+| `runtime/migrate_local.py` | `migrate` |
+| `runtime/refresh_context.py` | Optional source refresh and local cleanup |
+| `runtime/templates/` | Installed instructions and skills |
+| `runtime/test_*.py` | Unit and regression tests |
+| `docs/` | Reference pages |
 
-## Changing an adviser default
+## Changing a default
 
-Edit `ADVISER_DEFAULTS` in `runtime/team_runtime.py`: the model, its effort, and
-the oldest client release that accepts it. Update the two sentences in
-`README.md` that name the defaults and their client releases; a test fails while
-they disagree with the table. Then check the new default with one small real
-call from an isolated installation of your change:
+Adviser defaults live in `ADVISER_DEFAULTS` in `runtime/team_runtime.py`: the
+model, its effort and the oldest client release that accepts it. Setting
+defaults live in `runtime/context_store.py`. Tests fail until `README.md` and
+`docs/settings.md` show the new values.
+
+After you change an adviser default, check it with one small real call from an
+isolated installation:
 
 ```sh
 ./install --home /absolute/path/to/test-home
-/absolute/path/to/test-home/.local/bin/agent-context adviser test
+/absolute/path/to/test-home/.local/bin/glow-up adviser test
 ```
 
-## Changes we can review
+## What makes a change easy to review
 
-- Reuse existing helpers and preserve current callers and settings.
-- Keep installation repeatable and test changes under an isolated home.
-- Add regression coverage for behavior changes, especially project isolation,
-  retention, process cleanup, failure handling, and disclosure checks.
-- Keep provider failures recoverable and adviser capabilities restricted.
-- Keep instructions concise and examples independent of any particular company.
-- Review comments in the changed code. Remove narration and stale claims. Encode
-  a repeatable constraint in a name, type or test where possible. Preserve public
-  contracts, license headers, tooling directives and non-obvious external constraints.
-  This practice adapts [pstack's scoped comment review](https://github.com/cursor/plugins/blob/main/pstack/skills/no-comments/SKILL.md).
-- Describe observable behavior and validation in the pull request.
+- Reuse existing helpers and keep current callers and settings working.
+- Keep installation repeatable, and test under an isolated home.
+- Add a regression test for each behavior change, above all for project
+  isolation, retention, process cleanup, failure handling and disclosure
+  checks.
+- Keep provider failures recoverable and advisers without tools.
+- Keep instructions short and examples free of any real company.
+- Write comments that say why. Delete a comment that repeats the code or
+  describes old behavior, and prefer a name, a type or a test where one can
+  carry the rule. This follows
+  [pstack's comment review](https://github.com/cursor/plugins/blob/main/pstack/skills/no-comments/SKILL.md).
+- In the pull request, describe the behavior you changed and how you checked
+  it.
 
-Run `./scripts/check` before submitting. CI repeats the checks on macOS and Linux.
-Passing unit tests does not establish compatibility with every hosted model or
-agent client; call out what you exercised and what remains unverified.
+Run `./scripts/check` before you submit. CI repeats it on macOS and Linux.
+Passing tests cannot prove a change works with every hosted model or client,
+so say what you ran and what you left unverified.
 
-By submitting a contribution, you agree that it is licensed under the project's
-[MIT license](LICENSE). Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+## Measuring context and advice
+
+`runtime/evaluate_context.py` is an opt-in pilot. On six made-up decision
+cases it compares the task alone, facts pasted by hand, facts loaded by the
+runtime, and the runtime answer after advice. It uses fictional context in a
+temporary store and reads only the adviser definitions from your settings.
+
+```sh
+~/.local/share/agent-context/.venv/bin/python runtime/evaluate_context.py \
+  --live --trials 2 --output .context/context-pilot.json
+```
+
+Two trials make up to 20 model calls and can cost money. Pick a new output
+filename for each run, because an existing report is never overwritten. The
+report records failures, the models requested and reported, and elapsed time.
+It does not measure cost.
+
+Results so far:
+
+- [Supplied-context pilot](experiments/context-pilot.md)
+- [First use and ten project tasks](experiments/first-use-and-project-tasks.md)
+- [Plain and structured handoffs](experiments/handoff-pilot.md)
+
+These pilots are small. They check that context reaches the agent, and they
+say nothing yet about coding quality on real tasks.
+
+## License
+
+By submitting a contribution, you agree that it is licensed under the
+project's [MIT license](LICENSE). Follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).

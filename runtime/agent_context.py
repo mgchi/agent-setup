@@ -1,4 +1,4 @@
-"""Local context and supervised, tool-free collaborators for an editing lead."""
+"""Glow Up: local context, saved memory and tool-free advisers for a coding agent."""
 
 import argparse
 import concurrent.futures
@@ -31,7 +31,7 @@ from operating_config import ConfigError, change_config, show_config
 from repository_evidence import selected_files
 from team_runtime import ADVISER_DEFAULTS, FOLLOW_DEFAULT, Outcome, Provider, invoke, resolve_provider
 from disclosure import DisclosureError, DisclosureIndex, RawScanner, build_index, regular
-from tool_privacy import denial, guard, installed_cli, staged
+from tool_privacy import COMMANDS, denial, guard, installed_cli, staged
 from instruction_copies import export_instruction_bundle
 import migrate_local
 import turn_handoff
@@ -145,7 +145,7 @@ class ProjectList(BaseModel):
 
 def update_toolkit(runtime: Path) -> int:
     """Pull the clone this runtime was installed from, then install it."""
-    manual = 'In your clone of the toolkit, run git pull --ff-only, then ./install.'
+    manual = 'In your Glow Up clone, run git pull --ff-only, then ./install.'
     try:
         manifest = json.loads((runtime / 'installation.json').read_text())
     except (OSError, ValueError):
@@ -1096,7 +1096,7 @@ def brief_status(store: Store, settings_path: Path, cwd: Path, client: str | Non
         return "This repository uses its own workflow."
     project = store.settings.project(store.scope(cwd))
     if not project:
-        return "Personal context only. Register this project with agent-context project add <project-name> ."
+        return f"Personal context only. Register this project with {COMMANDS[0]} project add <project-name> ."
     mode = "automatic advisers on" if project.advisers else "context only"
     label = f"{project.slug} ({mode})."
     clients = [client] if client else CLIENT_NAMES
@@ -1221,7 +1221,7 @@ def setting(pattern: str) -> Callable[[str], str]:
 
 
 def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(description=__doc__)
+    root = argparse.ArgumentParser(prog=COMMANDS[0], description=__doc__)
     root.add_argument("--settings", type=Path, default=SETTINGS_PATH)
     commands = root.add_subparsers(dest="command", required=True)
     config = commands.add_parser('config').add_subparsers(dest='config_command', required=True)
@@ -1241,7 +1241,7 @@ def parser() -> argparse.ArgumentParser:
     add.add_argument('--adviser-access', choices=['none', 'selected-files'])
     add.add_argument('--brief', action='store_true', help='Show the project mode and next step.')
     project_commands.add_parser('list')
-    commands.add_parser('update', help='Pull the toolkit clone and install it.')
+    commands.add_parser('update', help='Pull your Glow Up clone and install it.')
     adviser = commands.add_parser('adviser')
     adviser_commands = adviser.add_subparsers(dest='adviser_command', required=True)
     adviser_commands.add_parser('list').add_argument('--project')

@@ -1,9 +1,9 @@
 ## Local context and collaboration
 
-An entry hook receipt means entry already ran; without one, enter through the context-workflow skill at {{HOME}}/.claude/skills/context-workflow/SKILL.md, which also covers advisers and saving memory. The executable is {{HOME}}/.local/bin/agent-context.
+An entry hook receipt means entry already ran; without one, enter through the context-workflow skill at {{HOME}}/.claude/skills/context-workflow/SKILL.md, which also covers advisers and saving memory. The executable is {{HOME}}/.local/bin/glow-up.
 
 Load relevant context and verify mutable facts against their sources. Current instructions and repository rules govern the work. The lead owns edits and validation. With no advisers, a turn with nothing to retain needs no context command: its run closes when you stop. With selected advisers, follow the receipt: share only sanitized task, candidate, and evidence text, and use one bounded wait.
 
-When a turn yields a preference, decision or lesson worth keeping, checkpoint it under a stable key, then run `agent-context finish --run <id>` to verify the local revision. Read required shortened or omitted sources. Refresh after authoritative context changes. Follow project preservation and cleanup requirements. The outbox records decisions once. Workers and excluded projects skip orchestration and retain privacy guards.
+When a turn yields a preference, decision or lesson worth keeping, checkpoint it under a stable key, then run `glow-up finish --run <id>` to verify the local revision. Read required shortened or omitted sources. Refresh after authoritative context changes. Follow project preservation and cleanup requirements. The outbox records decisions once. Workers and excluded projects skip orchestration and retain privacy guards.
 
 Sensitive context stays private. Sanitize tool inputs, artifacts, messages, commits, tickets, and PRs. Open private context files with the file read tool, or search them with one plain `grep` or `ls` command at a time: a chained or piped command that names them is refused. Once a run ID exists, keep disposable task inputs under {{CONTEXT_ROOT}}/local/runs/<run-id>/task-inputs/ and remove only those individual files after capture. Review outgoing content before sending. Hooks cannot guarantee confidentiality; hosted models receive context loaded into their sessions.

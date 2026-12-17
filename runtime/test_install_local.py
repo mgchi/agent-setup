@@ -46,6 +46,18 @@ class InstallTests(unittest.TestCase):
         return Memory(key=key, kind='preference', scope='personal', text=text,
                       evidence=self.prompt, source='initial-user-preferences')
 
+    def test_both_command_names_start_the_same_runtime_and_hooks_keep_the_earlier_name(self) -> None:
+        install(self.home)
+        earlier, current = (self.home / '.local/bin' / name for name in ('agent-context', 'glow-up'))
+        self.assertEqual(current.read_text(), earlier.read_text())
+        self.assertEqual(current.stat().st_mode & 0o777, 0o700)
+        commands = [handler['command'] for document in (self.claude, self.hooks)
+                    for entries in json.loads(document.read_text())['hooks'].values()
+                    for entry in entries for handler in entry['hooks']]
+        installed = [command for command in commands if '/.local/bin/' in command]
+        self.assertTrue(installed)
+        self.assertTrue(all(command.startswith(f'{earlier} hook ') for command in installed))
+
     def test_install_preserves_models_hooks_comments_and_rules(self) -> None:
         result = install(self.home, seed_path=self.seed_path)
         claude = json.loads(self.claude.read_text())
@@ -101,7 +113,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(json.loads(saved.read_text())['providers'][1]['model'], 'earlier-model')
         self.assertEqual(len(notes), 1)
         self.assertIn('pinned to earlier-model', notes[0])
-        self.assertIn('agent-context adviser reset codex', notes[0])
+        self.assertIn('glow-up adviser reset codex', notes[0])
         settings['providers'][1]['model'] = ADVISER_DEFAULTS['codex'].model
         atomic_text(saved, json.dumps(settings))
         self.assertEqual(install(self.home).notes, [])

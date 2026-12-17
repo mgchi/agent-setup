@@ -762,7 +762,7 @@ def refresh(root: Path, tools_root: Path, bootstrap: bool, *, config: RefreshSet
                 messages.append(f"Source status: {details}.")
             if state.issue:
                 messages.append(STAGE_MESSAGES[state.issue])
-            print(" ".join([*messages, "Check agent-context status for the refresh project."]))
+            print(" ".join([*messages, "Check glow-up status for the refresh project."]))
             raise
 
 

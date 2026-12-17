@@ -33,11 +33,19 @@ def denial(category: str) -> str:
         'permissionDecisionReason': f'Local disclosure guard blocked this operation ({safe}).'}})
 
 
-def installed_cli() -> Path:
+# The command's name, then the earlier name that hooks and folders keep.
+COMMANDS = ('glow-up', 'agent-context')
+
+
+def installed_bin() -> Path:
     runtime = Path(__file__).resolve().parent
     if runtime.parts[-3:] == ('.local', 'share', 'agent-context'):
-        return runtime.parents[1] / 'bin/agent-context'
-    return Path.home() / '.local/bin/agent-context'
+        return runtime.parents[1] / 'bin'
+    return Path.home() / '.local/bin'
+
+
+def installed_cli() -> Path:
+    return installed_bin() / COMMANDS[0]
 
 
 def strings(value: JsonValue) -> list[str]:
@@ -153,8 +161,7 @@ def private_command(command: str, cwd: Path, index: DisclosureIndex) -> bool:
         arguments = local_arguments(words[1:], 'rilnEFwchHovsx')
         return (arguments is not None and len(arguments) > 1
                 and all(private(path_at(word, cwd), index) for word in arguments[1:]))
-    cli = str(installed_cli())
-    if executable in {'agent-context', cli} and len(words) > 1:
+    if executable in {*COMMANDS, *(str(installed_bin() / name) for name in COMMANDS)} and len(words) > 1:
         offset = 1
         if words[offset] == '--settings' or words[offset].startswith('--settings='):
             if words[offset] == '--settings':
@@ -222,7 +229,7 @@ def private_operation(index: DisclosureIndex, cwd: Path, tool: str, payload: Jso
     if name == 'apply_patch' and isinstance(patch, str):
         targets = [first or second for first, second in PATCH_PATH.findall(patch)]
         if '*** Delete File:' in patch:
-            # Deletion is local cleanup, not an attachment. Mixed patches and
+            # Deletion is local cleanup and attaches nothing. Mixed patches and
             # deletion outside the dedicated scratch directory stay guarded.
             return (len(payload) == 1 and bool(targets)
                     and re.fullmatch(r'\*\*\* Begin Patch\n(?:\*\*\* Delete File: [^\n]+\n)+\*\*\* End Patch\n?', patch) is not None
@@ -480,7 +487,7 @@ def guard(index: DisclosureIndex, cwd: Path, tool_name: str, tool_input: JsonVal
         edited = local_file_target(cwd, tool_name, tool_input, changing=True)
         for path in references(texts, cwd, index):
             # Interpreter and package-manager launchers are commonly symlinked.
-            # Resolve and scan this one executable, not attachment arguments.
+            # Resolve and scan this one executable; attachment arguments stay as written.
             if path == executable and linked(path):
                 path = path.resolve(strict=True)
             if private(path, index):

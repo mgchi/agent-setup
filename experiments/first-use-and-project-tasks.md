@@ -11,7 +11,8 @@ and human first-use experience are still open questions.
 Each run started with an empty installation, a fictional Git project, Git, uv
 with cached dependencies, and one modeled signed-in client. A fresh model saw
 only the public quick start and the task below. It chose its own terminal and
-client actions and saw their output. The operator supplied no hints.
+client actions and saw their output. The operator supplied no hints. The
+project was named Agent Setup at the time.
 
 > Set up Agent Setup for solo use in this project. Ask your coding assistant
 > to run its smoke test. Report the printed receipt and the evidence you saw

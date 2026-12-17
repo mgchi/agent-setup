@@ -44,7 +44,7 @@ ADVISER_DEFAULTS = {
     "claude": AdviserDefault(model="claude-fable-5-2", effort="max", client="2.1.290"),
     "codex": AdviserDefault(model="gpt-6.3-astra", effort="max", client="0.171.0"),
 }
-# Not "default": a client may give that word its own meaning.
+# A client may give the bare word "default" its own meaning, so the saved value is longer.
 FOLLOW_DEFAULT = "toolkit-default"
 
 

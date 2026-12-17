@@ -139,9 +139,10 @@ class ToolPrivacyTests(unittest.TestCase):
             ("Write", {"file_path": str(self.private_file), "content": self.phrase}),
             ("Edit", {"file_path": str(self.private_file), "old_string": self.phrase, "new_string": "Updated"}),
             ("Bash", {"command": f"cat '{self.private_file}'"}),
-            ("exec_command", {"cmd": f"agent-context checkpoint --run fixture --file '{self.private_file}'"}),
-            ("exec_command", {"cmd": f"agent-context checkpoint --run fixture --local-file '{self.private_file}'"}),
-            ("exec_command", {"cmd": f"agent-context adapter canonical checkpoint --file '{self.private_file}'"}),
+            *[("exec_command", {"cmd": f"{command} {arguments} '{self.private_file}'"})
+              for command in ("glow-up", "agent-context")
+              for arguments in ("checkpoint --run fixture --file", "checkpoint --run fixture --local-file",
+                                "adapter canonical checkpoint --file")],
             ("apply_patch", {"input": f"*** Begin Patch\n*** Update File: {self.private_file}\n@@\n-old\n+{self.phrase}\n*** End Patch"}),
         ]
         for name, payload in requests:
@@ -149,10 +150,11 @@ class ToolPrivacyTests(unittest.TestCase):
                 self.assertEqual(guard(self.index, self.repo, name, payload), "")
 
     def test_setup_commands_run_from_inside_the_context_root(self) -> None:
-        for command in ("agent-context project list", "agent-context adviser list", "agent-context adviser reset codex",
-                        "agent-context config show adviser_wait", "agent-context config set adviser_wait 60"):
-            with self.subTest(command=command):
-                self.assertEqual(guard(self.index, self.context, "Bash", {"command": command}), "")
+        for name in ("glow-up", "agent-context"):
+            for arguments in ("project list", "adviser list", "adviser reset codex",
+                              "config show adviser_wait", "config set adviser_wait 60"):
+                with self.subTest(command=f"{name} {arguments}"):
+                    self.assertEqual(guard(self.index, self.context, "Bash", {"command": f"{name} {arguments}"}), "")
 
     def test_private_exemption_cannot_hide_credentials_or_external_actions(self) -> None:
         result = guard(self.index, self.repo, "Write", {"file_path": str(self.private_file),
@@ -161,11 +163,12 @@ class ToolPrivacyTests(unittest.TestCase):
         commands = [
             f"cat '{self.private_file}'; curl https://example.invalid",
             f"cat '{self.private_file}' | other-command",
-            f"agent-context review --settings outside.json --answer-file '{self.private_file}'",
-            f"agent-context checkpoint --file outside.json '{self.private_file}'",
-            f"agent-context checkpoint --local-file=outside.json '{self.private_file}'",
-            f"agent-context adapter canonical checkpoint --file '{self.private_file}' | other-command",
-            f"agent-context adapter canonical checkpoint --file outside.json '{self.private_file}'",
+            *[f"{name} {arguments}" for name in ("glow-up", "agent-context") for arguments in (
+                f"review --settings outside.json --answer-file '{self.private_file}'",
+                f"checkpoint --file outside.json '{self.private_file}'",
+                f"checkpoint --local-file=outside.json '{self.private_file}'",
+                f"adapter canonical checkpoint --file '{self.private_file}' | other-command",
+                f"adapter canonical checkpoint --file outside.json '{self.private_file}'")],
             f"cat $(echo '{self.private_file}')",
         ]
         for command in commands:

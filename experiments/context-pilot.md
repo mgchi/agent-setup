@@ -1,7 +1,7 @@
 # Supplied-context decision pilot
 
-Run date: 2026-11-11. This is a small synthetic pilot, not a production coding
-benchmark. Run it with `runtime/evaluate_context.py`; live calls are opt-in.
+Run date: 2026-11-11. This is a small synthetic pilot on made-up cases. Run it
+with `runtime/evaluate_context.py`; live calls are opt-in.
 
 These observations predate subsequent reporting safeguards and runtime
 integration. The synthetic cases, scoring rules, configured models and effort
@@ -24,8 +24,8 @@ facts as the runtime condition. A peer then reviews the runtime candidate, and
 the original client considers that advice in a fresh invocation. Advice time
 includes the original answer, peer review, and final reconsideration.
 The runtime condition calls the context store directly and places its rendered
-packet in the prompt. Provider hooks and customizations are disabled; this is
-not an installed-hook delivery test.
+packet in the prompt. Provider hooks and customizations are disabled, so
+delivery through installed hooks is outside this test.
 
 The configured routes requested `claude-fable-5-2` and `gpt-6-astra`, both at
 maximum effort. Claude reported the requested serving model. Codex completed
@@ -50,8 +50,8 @@ the 12 context-dependent answers measure use of the supplied project contracts.
 
 There were 20 model invocations. The command exited with failure status because
 of the timeout, while retaining the partial results. Billed cost was not
-measured. Case counts are repeated outcomes from six fixtures, not 24
-independent real-world engineering tasks.
+measured. The counts repeat six fixtures across seeds and clients, so they are
+fewer than 24 independent tasks.
 
 ## Implications and limits
 
@@ -66,8 +66,8 @@ The retention question and its visible `missing` case identifier also signal
 that abstention is expected.
 
 The context conditions reached the fixture ceiling, leaving no observed errors
-for reviewers to fix. The extra advice therefore establishes overhead on these
-easy cases, not that independent review is ineffective on difficult work. The
+for reviewers to fix. The extra advice therefore shows only its overhead on
+these easy cases, and says nothing about review of difficult work. The
 pilot does not test repository editing, long-term retention, realistic noisy
 retrieval, or deployed-client coverage. The single timeout and small sample
 also prevent a reliable speed comparison. Both clients share each seed's order,

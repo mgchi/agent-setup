@@ -1,0 +1,81 @@
+# Privacy
+
+Glow Up stores context on your computer and guards against accidental leaks.
+It cannot make a hosted model private, and the guard is best effort. Review
+what leaves your computer.
+
+## What leaves your computer
+
+- **To your lead model:** every packet a session loads.
+- **To advisers:** a sanitized task, the draft answer and the evidence the
+  lead chose. Repository files go only when you allow it. See
+  [Advisers](advisers.md).
+- **To connected services:** nothing, unless you turn on the
+  [optional source refresh](refresh.md).
+
+Your providers' retention and account policies apply to all of it.
+
+## The disclosure guard
+
+A hook checks every tool call before it runs. It refuses a call that would
+carry text or files from your private context somewhere else. Private means
+the context root and a project's `context_sources`, `privacy_roots` and topic
+files: `topic_sources` and the top-level Markdown files in `topic_dirs`.
+
+These stay allowed, because they keep private data on your computer:
+
+- The file read, write and edit tools on a private file, when the call
+  carries only the path and the content or edit. The text is still checked
+  for credentials.
+- `ls`, `cat`, `head -n`, `tail -n` and `grep` when every file named is
+  private.
+- `glow-up` commands that take private files.
+- A patch that touches only private files.
+- A bare `rm -- <files>`, or a deletion-only patch, for a run's own input
+  files.
+
+These are refused when they name a private file:
+
+- A pipe, redirect, variable or command substitution.
+- A glob or a recursive delete.
+- A patch that mixes private and public files.
+- Deleting canonical context.
+- A symlinked attachment.
+
+So run a command that names a private file by itself, with nothing chained to
+it.
+
+## Run inputs
+
+Files the agent prepares for a review or a checkpoint belong in
+`<context-root>/local/runs/<run-id>/task-inputs/`. The agent removes each one
+after the run captures it.
+
+## Checking commits
+
+```sh
+glow-up privacy --cwd /path/to/project
+```
+
+This checks the staged Git files for private context that the last commit
+does not already hold. It needs no hook, and you can call it from an existing
+pre-commit hook. It cannot read screenshots or judge rewritten prose, so
+review public text yourself.
+
+## A private repository for context
+
+If you keep a context folder in a private GitHub repository, set the
+project's `context_dir` to that folder and its `private_github_repository` to
+the `owner/repository`. Run the commit or push from the folder's root. The
+guard then checks the repository root, the single `origin` remote and every
+push URL, and confirms through the `gh` CLI that the repository is private.
+Only then may private context text go there. Credentials stay blocked. If
+visibility is unknown or a remote changed, the guard refuses.
+
+## Keep out of memory and out of this repository
+
+- Credentials never belong in memory or in a prompt.
+- Private context, transcripts, databases, backups and machine configuration
+  never belong in a clone of this repository or in a bug report.
+- Anyone who can read your files can read stored context. Protect your
+  account, file permissions, backups and disk encryption.
