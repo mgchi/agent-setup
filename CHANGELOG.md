@@ -2,6 +2,21 @@
 
 Each release lists what changed for someone who uses Glow Up. `glow-up --version` prints the release you have installed.
 
+## 0.3.0 (2026-12-16)
+
+### Added
+
+- `glow-up uninstall` lists what removing Glow Up would change, and `--apply` removes it. Your settings, notes and saved memory stay.
+- A quality test under `evals/` runs 17 made-up tasks with and without Glow Up and scores every session with fixed checks. `evals/README.md` has the method and the latest result.
+
+### Fixed
+
+- A project note already loaded in full is no longer quoted a second time or marked as cut, and it no longer takes the place of a matching topic file.
+
+### Removed
+
+- The undocumented `remember` command, a second name for `checkpoint`.
+
 ## 0.2.0 (2026-12-16)
 
 The project is now named Glow Up. The command is `glow-up`, and `agent-context` still works. The repository moved to `github.com/mgchi/glow-up`, and the old address forwards to it.

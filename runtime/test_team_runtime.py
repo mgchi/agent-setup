@@ -15,7 +15,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from disclosure import DisclosureIndex, build_index
-from team_runtime import ADVISER_DEFAULTS, Outcome, Provider, invoke, redacted_tail
+from team_runtime import ADVISER_DEFAULTS, Outcome, Provider, invoke
 
 SCHEMA = {
     "type": "object",
@@ -225,20 +225,6 @@ class RuntimeTests(unittest.TestCase):
         )
         self.assertTrue(reported.ok)
         self.assertEqual(reported.effort, "high")
-
-    def test_check_tail_redacts_before_a_truncation_boundary_can_split_a_secret(
-        self,
-    ) -> None:
-        value = "synthetic-private-value-1234567890"
-        with (
-            tempfile.TemporaryFile() as source,
-            patch.dict(os.environ, {"TEST_TOKEN": value}),
-        ):
-            source.write(b"prefix\n" + value.encode() + b"x" * 15995)
-            tail = redacted_tail(source)
-        self.assertLessEqual(len(tail.encode()), 16000)
-        self.assertNotIn(value[-5:], tail)
-        self.assertNotIn(value, tail)
 
     def test_multiline_secret_fragments_are_redacted_across_provider_events(
         self,

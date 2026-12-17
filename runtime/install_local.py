@@ -28,6 +28,9 @@ HOME_DIR = Path.home()
 TEMPLATES = Path(__file__).parent / 'templates'
 IMPORT_KEY = 'initial-preferences-v1'
 MAINTENANCE_LABEL = 'local.agent-context-maintenance'
+SECTION = 'agent-context-workflow'
+INSTRUCTION_FILES = ('.agents/AGENTS.md', '.codex/AGENTS.md', '.claude/CLAUDE.md')
+CLIENTS = ('claude', 'codex')
 
 
 class JsonDocument(RootModel[dict[str, JsonValue]]):
@@ -89,10 +92,6 @@ class ImportReceipt(BaseModel):
 def read_json(path: Path) -> JsonDocument:
     content = existing_text(path)
     return JsonDocument.model_validate_json(content) if content else JsonDocument({})
-
-
-def write_json(path: Path, document: JsonDocument) -> None:
-    atomic_text(path, document.model_dump_json(indent=2) + '\n')
 
 
 def backup_paths(paths: list[Path], destination: Path) -> InstallReceipt:
@@ -176,7 +175,7 @@ def retire_conductor_prompt(home: Path, context_root: Path, runtime: Path) -> Fi
     previous = runtime / 'templates/conductor-prompt.txt'
     if linked_path(path) or linked_path(previous) or not path.is_file() or not previous.is_file():
         return None
-    start, end = '<!-- agent-context-workflow:start -->', '<!-- agent-context-workflow:end -->'
+    start, end = f'<!-- {SECTION}:start -->', f'<!-- {SECTION}:end -->'
     try:
         source = existing_text(previous)
         if '{{HOME}}' not in source:
@@ -197,7 +196,7 @@ def retire_conductor_prompt(home: Path, context_root: Path, runtime: Path) -> Fi
         expected = source.replace('{{HOME}}', str(home)).replace('{{CONTEXT_ROOT}}', str(context_root))
         if f'{start}\n{expected.rstrip()}\n{end}' not in general:
             return None
-        prompts['general'] = remove_sections(general, ['agent-context-workflow'])
+        prompts['general'] = remove_sections(general, [SECTION])
     except (OSError, ValueError, tomlkit.exceptions.TOMLKitError):
         return None
     return FileWrite(path=path, text=tomlkit.dumps(document), mode=path.stat().st_mode & 0o777)
@@ -218,12 +217,26 @@ def shared_instruction_link(path: Path, canonical: list[Path]) -> bool:
             and path.resolve() in {target.resolve() for target in canonical})
 
 
+def hook_cli(home: Path) -> Path:
+    # Hooks keep the earlier command name: Codex approves a hook by its exact command,
+    # so a new path would make every user approve the hooks again.
+    return home / '.local/bin/agent-context'
+
+
+def hook_command(cli: Path, client: str) -> str:
+    return f'{shlex.quote(str(cli))} hook --client {client}'
+
+
+def skill_alias(home: Path, name: str) -> LinkWrite:
+    return LinkWrite(path=home / '.agents/skills' / name, target=f'../../.claude/skills/{name}')
+
+
 def merge_hooks(document: JsonDocument, client: Literal['claude', 'codex'], cli: Path) -> JsonDocument:
     result = document.model_copy(deep=True)
     hooks = result.root.setdefault('hooks', {})
     if not isinstance(hooks, dict):
         raise ValueError('Hooks must be a JSON object')
-    command = f'{shlex.quote(str(cli))} hook --client {client}'
+    command = hook_command(cli, client)
     for event in ('SessionStart', 'UserPromptSubmit', 'PreToolUse', 'Stop'):
         entries = hooks.setdefault(event, [])
         if not isinstance(entries, list):
@@ -248,9 +261,7 @@ def merge_hooks(document: JsonDocument, client: Literal['claude', 'codex'], cli:
 def build_plan(home: Path) -> InstallPlan:
     home = home.expanduser().resolve()
     runtime = home / '.local/share/agent-context'
-    # Hooks keep the earlier command name: Codex approves a hook by its exact command,
-    # so a new path would make every user approve the hooks again.
-    cli = home / '.local/bin/agent-context'
+    cli = hook_cli(home)
     config_path = home / '.config/agent-context/settings.json'
     settings_text = existing_text(config_path)
     settings = Settings.model_validate_json(settings_text) if settings_text else Settings(context_root=home / 'context')
@@ -294,12 +305,12 @@ def build_plan(home: Path) -> InstallPlan:
     if retired_prompt:
         files.append(retired_prompt)
 
-    instruction_paths = [home / relative for relative in ('.agents/AGENTS.md', '.codex/AGENTS.md', '.claude/CLAUDE.md')]
+    instruction_paths = [home / relative for relative in INSTRUCTION_FILES]
     canonical_instructions = [path for path in instruction_paths if not linked_path(path)]
     for global_path in instruction_paths:
         if shared_instruction_link(global_path, canonical_instructions):
             continue
-        global_text = managed_section(existing_text(global_path), 'agent-context-workflow', template('global-instructions.txt', home, context_root))
+        global_text = managed_section(existing_text(global_path), SECTION, template('global-instructions.txt', home, context_root))
         files.append(FileWrite(path=global_path, text=global_text))
     skill_path = home / '.claude/skills/context-workflow/SKILL.md'
     files.append(FileWrite(path=skill_path, text=template('workflow-skill.md', home, context_root)))
@@ -332,10 +343,10 @@ def build_plan(home: Path) -> InstallPlan:
         'EnvironmentVariables': {'PATH': f'{home}/.local/bin:/opt/homebrew/bin:/usr/bin:/bin'},
     }
     files.append(FileWrite(path=home / f'Library/LaunchAgents/{MAINTENANCE_LABEL}.plist', text=plistlib.dumps(plist).decode()))
-    links = [LinkWrite(path=home / '.agents/skills/context-workflow', target='../../.claude/skills/context-workflow')]
-    project_alias = home / '.agents/skills/project-context'
-    if not project_alias.exists() and not project_alias.is_symlink():
-        links.append(LinkWrite(path=project_alias, target='../../.claude/skills/project-context'))
+    links = [skill_alias(home, 'context-workflow')]
+    project_alias = skill_alias(home, 'project-context')
+    if not project_alias.path.exists() and not project_alias.path.is_symlink():
+        links.append(project_alias)
     for write in files:
         existing_text(write.path)
     for link in links:

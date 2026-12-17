@@ -11,3 +11,4 @@ __pycache__/
 *.tar*
 *.log
 settings.json
+evals/runs/

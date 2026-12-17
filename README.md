@@ -10,8 +10,6 @@ computer. Each session loads the part that fits the task. When you state a
 preference or settle a decision, the agent saves it for next time. Claude and
 Codex can also review a draft answer as independent advisers.
 
-This project was called Agent Setup. The `agent-context` command still works.
-
 ## What you get
 
 - **Context that carries over.** Personal preferences apply in every project.
@@ -124,6 +122,7 @@ adviser fails or runs past the wait, the lead finishes without it.
 | `glow-up config show` | Show settings with their defaults and bounds |
 | `glow-up privacy --cwd <repo>` | Check staged files for private context |
 | `glow-up update` | Pull your clone and install it |
+| `glow-up uninstall` | List what removing Glow Up would change. `--apply` removes it |
 | `glow-up --version` | Print the release and the installed commit |
 
 ## Where things live
@@ -163,6 +162,18 @@ This pulls your clone, lists the new commits and installs them. Restart your
 agent sessions afterward. [Install and update](docs/install.md) covers installer
 options, backups and moving to another computer.
 
+## Uninstalling
+
+```sh
+glow-up uninstall
+glow-up uninstall --apply
+```
+
+The first command lists what would change. `--apply` removes the hooks,
+instruction sections, skills, commands and runtime, and backs up each file it
+edits. Your settings, notes and saved memory stay.
+[Install and update](docs/install.md) lists everything it keeps.
+
 ## More documentation
 
 - [Sessions and checkpoints](docs/sessions.md)
@@ -184,9 +195,8 @@ options, backups and moving to another computer.
 ## Status
 
 This is an early release. macOS is the tested platform. CI runs the checks on
-macOS and Linux, and Windows is unsupported. There is no uninstall command yet.
-Next up: uninstall, more clients and platforms, and a clearer view of saved
-context and adviser results.
+macOS and Linux, and Windows is unsupported. Next up: more clients and
+platforms, and a clearer view of saved context and adviser results.
 
 ## Contributing
 

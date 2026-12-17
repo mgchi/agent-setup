@@ -397,7 +397,7 @@ _SENSITIVE_PATH = re.compile(
     r"id_rsa|id_ed25519|[^/]*\.(?:pem|p12|pfx|key))(?:/|$)", re.IGNORECASE
 )
 _STOP_WORDS = set("the and that this with from what when where which have want need work about into then they them your will should could would does please context".split())
-_RUN_NAME = re.compile(r"^(?:run-[a-f0-9]{24}|smoke-[0-9]+)$")
+_RUN_NAME = re.compile(r"^run-[a-f0-9]{24}$")
 _MEMORY_LINE = re.compile(r"^.*<!-- agent-memory:[a-f0-9]{64} -->\s*$", re.MULTILINE)
 CAPTURE_CHARS = 24000
 _TAG_START = re.compile(r"<(\/?)([^\W\d][\w-]*)\b")
@@ -1136,6 +1136,9 @@ class Store:
             if project:
                 paths.extend(project.topic_paths())
             for path in dict.fromkeys(paths):
+                # A note already in the packet in full needs no excerpt and should not take a topic's place.
+                if path in background and not background[path][1].truncated:
+                    continue
                 body = read_text(path, 24000)
                 if empty_project_note(path, project_root, scope, body):
                     continue

@@ -16,7 +16,7 @@ from urllib.parse import unquote
 
 from pydantic import JsonValue
 
-from disclosure import DisclosureError, DisclosureIndex, RawScanner, linked, regular
+from disclosure import DisclosureError, DisclosureIndex, RawScanner, linked
 
 MAX_BLOB = 8 * 1024 * 1024
 MAX_HEAD_BYTES = 32 * 1024 * 1024
@@ -175,7 +175,7 @@ def private_command(command: str, cwd: Path, index: DisclosureIndex) -> bool:
             canonical = Path.home() / '.config/agent-context/settings.json'
             if linked(settings) or settings.resolve() != canonical.resolve():
                 return False
-        if len(words) <= offset or words[offset] not in {'load', 'status', 'collect', 'checkpoint', 'remember', 'refresh', 'finish', 'privacy', 'cleanup', 'cooldown', 'forget', 'review', 'begin', 'project', 'adapter', 'adviser', 'config'}:
+        if len(words) <= offset or words[offset] not in {'load', 'status', 'collect', 'checkpoint', 'refresh', 'finish', 'privacy', 'cleanup', 'cooldown', 'forget', 'review', 'begin', 'project', 'adapter', 'adviser', 'config'}:
             return False
         if any(word == '--settings' or word.startswith('--settings=') for word in words[offset + 1:]):
             return False
@@ -501,12 +501,7 @@ def guard(index: DisclosureIndex, cwd: Path, tool_name: str, tool_input: JsonVal
             # Do not follow aliases or exempt other devices, FIFOs or sockets.
             if path == Path(os.devnull) and not linked(path) and stat.S_ISCHR(path.stat().st_mode):
                 continue
-            regular(path)
-            scanner = RawScanner(index)
-            with path.open('rb') as source:
-                while chunk := source.read(65536):
-                    scanner.feed(chunk)
-                scanner.feed(b'', final=True)
+            index.scan_file(path)
         name = tool_name.lower().split('__')[-1].split('.')[-1]
         if name in {'bash', 'exec_command', 'shell_command', 'exec', 'js', 'run_code', 'run'}:
             staged_commands(index, cwd, texts)

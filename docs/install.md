@@ -75,7 +75,33 @@ so is the cleanup of expired memory and old run folders.
 
 Backups and their manifests live under `~/.config/agent-context/backups/`.
 To undo a change, copy the file you want back from the matching backup after
-checking its path. There is no uninstall command yet.
+checking its path.
+
+## Uninstalling
+
+```sh
+glow-up uninstall
+glow-up uninstall --apply
+```
+
+The first command lists what would change and changes nothing. `--apply`:
+
+- Removes the Glow Up hooks from your Claude Code and Codex configuration and
+  the managed section from each global instruction file. Your other hooks and
+  text stay, and each edited file is backed up first.
+- Stops and removes the macOS cleanup job.
+- Removes the two skills, their links, the refresh script, both commands and
+  the runtime. A `project-context` skill you edited stays.
+
+It keeps your settings and backups under `~/.config/agent-context/`, your
+context folder with its notes and saved memory, the refresh folder, and the
+Codex settings that turn hooks on and trust your projects. Delete those by
+hand if you want them gone. Remove any schedule you set up for `refresh.sh`
+yourself.
+
+Restart your agent sessions afterward. If a run stops partway, fix what it
+names and run it again. If the command itself is already gone, run `./install`
+from your clone first.
 
 ## Another computer
 

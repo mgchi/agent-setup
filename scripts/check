@@ -18,8 +18,9 @@ if ! ./install --home "$check_home" --no-activate > "$check_directory/first-inst
     exit 1
 fi
 
-echo 'Running runtime tests...'
+echo 'Running unit tests...'
 "$check_python" -m unittest discover -s runtime -q
+"$check_python" -m unittest discover -s evals -q
 
 echo 'Checking repeat installation...'
 if ! ./install --home "$check_home" --no-activate > "$check_directory/second-install.log"; then
@@ -36,5 +37,21 @@ if receipt['changed_files']:
     raise SystemExit('Repeat installation changed managed files: ' + ', '.join(receipt['changed_files']))
 if receipt['maintenance'] != 'installed; activation not requested':
     raise SystemExit('Isolated installation unexpectedly activated maintenance')
-print('Passed: runtime tests, isolated installation, and zero changes on repeat installation.')
 PY
+
+echo 'Checking uninstall...'
+if ! "$check_home/.local/bin/glow-up" uninstall --apply > "$check_directory/uninstall.log" 2>&1; then
+    cat "$check_directory/uninstall.log"
+    exit 1
+fi
+for check_left in "$check_home/.local/share/agent-context" "$check_home/.local/bin/glow-up" "$check_home/.local/bin/agent-context"; do
+    if [ -e "$check_left" ]; then
+        echo "Uninstall left $check_left"
+        exit 1
+    fi
+done
+if grep -rq 'agent-context' "$check_home/.claude" "$check_home/.codex" "$check_home/.agents"; then
+    echo 'Uninstall left a hook, a skill or an instruction section behind.'
+    exit 1
+fi
+echo 'Passed: unit tests, isolated installation, zero changes on repeat installation, and uninstall.'

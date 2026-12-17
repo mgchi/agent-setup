@@ -484,18 +484,6 @@ class _Stream:
             self.pending.clear()
 
 
-def redacted_tail(source: BinaryIO, limit: int = 16000) -> str:
-    """Sanitize before truncating, so a tail boundary cannot split a secret."""
-    with tempfile.TemporaryFile() as sanitized:
-        stream = _Stream(sanitized, secret_values())
-        source.seek(0)
-        while chunk := source.read(65536):
-            stream.feed(chunk)
-        stream.feed(b"", final=True)
-        sanitized.seek(max(0, sanitized.tell() - limit))
-        return sanitized.read().decode(errors="replace")
-
-
 def _exited(process: subprocess.Popen[bytes]) -> bool:
     # WNOWAIT holds the PID until group cleanup; poll()/wait() would release it.
     status = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)

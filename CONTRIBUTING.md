@@ -24,9 +24,9 @@ The project uses Python 3.14 and the versions in `requirements.txt`.
 ./scripts/check
 ```
 
-This installs into a temporary folder, runs the unit tests and checks that a
-second install changes nothing. It leaves your own setup alone, schedules no
-job and removes its files when it exits. The tests need no model account. They
+This installs into a temporary folder, runs the unit tests, checks that a
+second install changes nothing and uninstalls. It leaves your own setup alone,
+schedules no job and removes its files when it exits. The tests need no model account. They
 must never make a paid call or read real user data.
 
 To keep an installation around for inspection:
@@ -45,6 +45,7 @@ To keep an installation around for inspection:
 | `runtime/context_store.py` | Settings, project lookup and local memory |
 | `runtime/team_runtime.py` | Adviser processes, waits and failure handling |
 | `runtime/install_local.py` | Installation and configuration rollback |
+| `runtime/uninstall_local.py` | `uninstall` |
 | `runtime/operating_config.py` | `config show`, `set` and `reset` |
 | `runtime/codex_trust.py` | Saved Codex trust for registered projects |
 | `runtime/disclosure.py`, `runtime/tool_privacy.py` | Disclosure checks |
@@ -53,6 +54,7 @@ To keep an installation around for inspection:
 | `runtime/refresh_context.py` | Optional source refresh and local cleanup |
 | `runtime/templates/` | Installed instructions and skills |
 | `runtime/test_*.py` | Unit and regression tests |
+| `evals/` | The quality test, its made-up tasks and results |
 | `docs/` | Reference pages |
 | `CHANGELOG.md`, `scripts/release-notes` | Release notes |
 
@@ -77,11 +79,12 @@ isolated installation:
 2. Add a `## <version> (<date>)` entry at the top of `CHANGELOG.md`. Keep each
    paragraph and list item on one line, because GitHub shows a release's line
    breaks as written. Tests check the version and the line format.
-3. Merge, then tag that commit and push the tag:
+3. Merge, then tag that commit and push the tag, with the version in place of
+   `X.Y.Z`:
 
 ```sh
-git tag v0.2.0
-git push origin v0.2.0
+git tag vX.Y.Z
+git push origin vX.Y.Z
 ```
 
 The release workflow publishes a GitHub release with that changelog entry as

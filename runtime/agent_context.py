@@ -35,8 +35,9 @@ from tool_privacy import COMMANDS, denial, guard, installed_cli, staged
 from instruction_copies import export_instruction_bundle
 import migrate_local
 import turn_handoff
+import uninstall_local
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 SETTINGS_PATH = Path.home() / ".config/agent-context/settings.json"
 SCRIPT = Path(__file__).resolve()
 CONTINUATION = "[context-workflow-checkpoint]"
@@ -191,6 +192,17 @@ def update_toolkit(runtime: Path) -> int:
     if home != Path.home():
         command += ['--home', str(home)]
     return subprocess.run(command, check=False).returncode
+
+
+def remove_toolkit(home: Path, apply: bool) -> int:
+    try:
+        print(uninstall_local.report(uninstall_local.uninstall(home, apply=apply)))
+    except (OSError, ValueError, RuntimeError) as error:
+        # A person runs this in a terminal and needs the file that stopped it.
+        print(f'Uninstall stopped: {error}', file=sys.stderr)
+        print(f'Fix that and run it again. If the {COMMANDS[0]} command is already gone, run ./install from your clone first.', file=sys.stderr)
+        return 1
+    return 0
 
 
 def add_project(settings_path: Path, slug: str, path: Path, *, advisers: bool | None = None,
@@ -1262,6 +1274,8 @@ def parser() -> argparse.ArgumentParser:
     add.add_argument('--brief', action='store_true', help='Show the project mode and next step.')
     project_commands.add_parser('list')
     commands.add_parser('update', help='Pull your Glow Up clone and install it.')
+    removal = commands.add_parser('uninstall', help='List what removing Glow Up would change. Your settings, notes and saved memory stay.')
+    removal.add_argument('--apply', action='store_true', help='Remove it.')
     adviser = commands.add_parser('adviser')
     adviser_commands = adviser.add_subparsers(dest='adviser_command', required=True)
     adviser_commands.add_parser('list').add_argument('--project')
@@ -1284,7 +1298,7 @@ def parser() -> argparse.ArgumentParser:
     adapter.add_argument('--cwd', type=Path, default=Path.cwd())
     adapter.add_argument('name')
     adapter.add_argument('arguments', nargs=argparse.REMAINDER)
-    for name in ("load", "status", "cleanup", "begin", "collect", "review", "checkpoint", "remember", "refresh", "finish", "privacy", "hook", "worker", "cooldown", "forget"):
+    for name in ("load", "status", "cleanup", "begin", "collect", "review", "checkpoint", "refresh", "finish", "privacy", "hook", "worker", "cooldown", "forget"):
         command = commands.add_parser(name)
         if name in {"load", "status", "begin", "privacy"}:
             command.add_argument("--cwd", type=Path, default=Path.cwd())
@@ -1301,7 +1315,7 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--turn", default="")
         if name in {"begin", "hook"}:
             command.add_argument("--client", choices=["manual", "claude", "codex"], default="manual")
-        if name in {"collect", "review", "checkpoint", "remember", "refresh", "finish", "worker"}:
+        if name in {"collect", "review", "checkpoint", "refresh", "finish", "worker"}:
             command.add_argument("--run", required=True)
         if name in {"collect", "review"}:
             command.add_argument("--wait", type=float, nargs="?", const=None, default=0,
@@ -1313,13 +1327,12 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--diff", action="store_true")
             command.add_argument("--repo-file", type=Path, action="append", default=[],
                                  help="Send this explicitly selected repository-relative file from HEAD.")
-        if name in {"checkpoint", "remember"}:
+        if name == "checkpoint":
             group = command.add_mutually_exclusive_group(required=True)
             group.add_argument("--file", type=Path)
             group.add_argument("--none", action="store_true")
-            if name == "checkpoint":
-                group.add_argument("--local-file", type=Path,
-                                   help="Screen an outgoing answer and evidence, then checkpoint a run without advisers.")
+            group.add_argument("--local-file", type=Path,
+                               help="Screen an outgoing answer and evidence, then checkpoint a run without advisers.")
         if name == "worker":
             command.add_argument("--phase", choices=["assessment", "review"], required=True)
             command.add_argument("--signature", required=True)
@@ -1360,6 +1373,8 @@ def main() -> int:
             return 0
         if options.command == 'update':
             return update_toolkit(Path(__file__).resolve().parent)
+        if options.command == 'uninstall':
+            return remove_toolkit(installed_cli().parents[2], options.apply)
         if options.command == 'project':
             result = (add_project(options.settings, options.slug, options.path,
                                  advisers=None if options.advisers is None else options.advisers == 'on', adviser_access=options.adviser_access)
@@ -1415,8 +1430,8 @@ def main() -> int:
                    evidence=options.evidence, include_diff=options.diff, repo_files=options.repo_file,
                    request=complete_text(options.request_file) if options.request_file else None)
             output = collect(store, options.run, options.wait, settings_path=options.settings)
-        elif options.command in {"checkpoint", "remember"}:
-            if options.command == "checkpoint" and options.local_file:
+        elif options.command == "checkpoint":
+            if options.local_file:
                 if options.local_file.resolve().parent != run_path(store, options.run) / "task-inputs":
                     raise ValueError("Place the local completion file in this run's task-inputs directory.")
                 output = local_checkpoint(store, options.run, LocalCompletion.model_validate_json(complete_text(options.local_file)))

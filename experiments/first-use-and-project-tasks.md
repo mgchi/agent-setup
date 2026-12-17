@@ -11,12 +11,11 @@ and human first-use experience are still open questions.
 Each run started with an empty installation, a fictional Git project, Git, uv
 with cached dependencies, and one modeled signed-in client. A fresh model saw
 only the public quick start and the task below. It chose its own terminal and
-client actions and saw their output. The operator supplied no hints. The
-project was named Agent Setup at the time.
+client actions and saw their output. The operator supplied no hints.
 
-> Set up Agent Setup for solo use in this project. Ask your coding assistant
-> to run its smoke test. Report the printed receipt and the evidence you saw
-> that project context loaded for your client.
+The task asked the participant to set the toolkit up for solo use in the
+project, have the coding assistant run its smoke test, and report the printed
+receipt and the evidence that project context loaded for the client.
 
 | Client scenario | How the participant confirmed readiness | Result |
 | --- | --- | --- |

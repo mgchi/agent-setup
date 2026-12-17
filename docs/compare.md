@@ -36,8 +36,7 @@ Checked on 2026-12-16. Sources are at the end.
   web view of past work and optional team sharing. Basic Memory works with
   Obsidian on the same files.
 - **Maturity.** claude-mem, Mem0 and Basic Memory have many more users and
-  ship updates often. Glow Up is an early release, tested on macOS, with no
-  uninstall command yet.
+  ship updates often. Glow Up is an early release, tested on macOS.
 
 ## Which one fits
 

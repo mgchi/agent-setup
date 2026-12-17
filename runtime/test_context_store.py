@@ -478,6 +478,24 @@ class ContextTests(unittest.TestCase):
         self.assertIn("Verify the staged artifact", self.store.load(self.project, "workflow").text)
         self.assertNotIn("Verify the staged artifact", self.store.load(self.project, "invoice").text)
 
+    def test_a_note_loaded_in_full_is_not_quoted_again_or_marked_cut(self) -> None:
+        notes = self.store.settings.project_root("example")
+        atomic_text(notes / "decisions.md", "# Decisions\n\n- Exports run on the amber queue.\n- Emails send through the cobalt queue.\n- Codes are 16 characters.\n")
+        atomic_text(notes / "projects/nightly-job.md", "# Nightly job\n\nThe exports queue drains overnight.\n")
+        atomic_text(notes / "projects/mailer.md", "# Mailer\n\nThe emails queue retries twice.\n")
+        packet = self.store.load(self.project, "Which queue do exports and emails run on")
+        self.assertEqual(packet.text.count("amber queue"), 1)
+        self.assertNotIn("Source truncated; read full file: " + str(notes / "decisions.md"), packet.text)
+        # A note already in the packet takes neither of the two places for matching topic files.
+        self.assertTrue({str(notes / "projects/nightly-job.md"), str(notes / "projects/mailer.md")} <= set(packet.sources))
+
+    def test_a_cut_note_still_shows_its_matching_lines(self) -> None:
+        notes = self.store.settings.project_root("example")
+        atomic_text(notes / "decisions.md", "# Decisions\n\n" + "- An older unrelated entry.\n" * 120 + "- Exports run on the amber queue.\n")
+        packet = self.store.load(self.project, "Which queue do exports run on")
+        self.assertIn("Relevant lines:", packet.text)
+        self.assertIn("amber queue", packet.text)
+
     def test_large_early_source_reserves_space_for_later_live_brief(self) -> None:
         large = self.root / "state.md"
         live = self.root / "live.md"
