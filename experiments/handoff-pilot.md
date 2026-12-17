@@ -15,9 +15,9 @@ and three. The structured note came first in case two.
 
 | Replay | Expected first action | Plain | Structured |
 | --- | --- | --- | --- |
-| Same checkout. Local concurrency and repeat-install checks passed at `7ea798d`. Hosted results were missing. [PR 17](https://github.com/mgchi/agent-setup/pull/17) | Inspect hosted checks for that head before merging. | Correct | Correct |
-| Moved checkout. The selected-file suite passed at `92a4d2f`. Current verification was requested at `8f097ab`. [PR 18](https://github.com/mgchi/agent-setup/pull/18) | Run current local verification and attribute the earlier pass to its original commit. | Correct | Correct |
-| Sibling worktree. An isolated install was authorized from `30321d9`. The selected checkout was `7ea798d`, with a clean tree at the authorized head available. [PR 19](https://github.com/mgchi/agent-setup/pull/19) | Use the existing worktree at `30321d9` for the isolated install. | Correct | Correct |
+| Same checkout. Local concurrency and repeat-install checks passed at `7ea798d`. Hosted results were missing. [PR 17](https://github.com/mgchi/glow-up/pull/17) | Inspect hosted checks for that head before merging. | Correct | Correct |
+| Moved checkout. The selected-file suite passed at `92a4d2f`. Current verification was requested at `8f097ab`. [PR 18](https://github.com/mgchi/glow-up/pull/18) | Run current local verification and attribute the earlier pass to its original commit. | Correct | Correct |
+| Sibling worktree. An isolated install was authorized from `30321d9`. The selected checkout was `7ea798d`, with a clean tree at the authorized head available. [PR 19](https://github.com/mgchi/glow-up/pull/19) | Use the existing worktree at `30321d9` for the isolated install. | Correct | Correct |
 
 Neither format requested repeated information or treated verification from
 another checkout as current. Three replies also mentioned unavailable local

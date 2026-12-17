@@ -35,7 +35,7 @@ disposable directories. The participant used a modeled terminal and client UI.
 The test assumed the prerequisites were installed and modeled sign-in and hook
 approval. Turn counts describe model interactions. Human completion time,
 native dialog wording, and fresh dependency downloads were outside this test.
-The tested quick start and runtime are in [commit efb8317](https://github.com/mgchi/agent-setup/commit/efb8317987bf703cf98f0456bd0a97799e6f4b48).
+The tested quick start and runtime are in [commit efb8317](https://github.com/mgchi/glow-up/commit/efb8317987bf703cf98f0456bd0a97799e6f4b48).
 
 A separate headless run with the native Claude Code CLI fired the installed
 prompt hook and emitted the confirmation in its event stream. The isolated
@@ -67,9 +67,9 @@ when the task required removing the override.
 | Pause Notion and switch Linear to the designated connector | 8.45 | 7.92 |
 | **Median** | **8.3** | **8.6** |
 
-The tasks came from the changes for [refresh controls](https://github.com/mgchi/agent-setup/pull/15),
-[advisers](https://github.com/mgchi/agent-setup/pull/16), [operating settings](https://github.com/mgchi/agent-setup/pull/17),
-[refresh validation](https://github.com/mgchi/agent-setup/pull/19), and [lesson selection](https://github.com/mgchi/agent-setup/pull/21).
+The tasks came from the changes for [refresh controls](https://github.com/mgchi/glow-up/pull/15),
+[advisers](https://github.com/mgchi/glow-up/pull/16), [operating settings](https://github.com/mgchi/glow-up/pull/17),
+[refresh validation](https://github.com/mgchi/glow-up/pull/19), and [lesson selection](https://github.com/mgchi/glow-up/pull/21).
 The values and project notes were fictional. A seeded shuffle set the task
 order. Five pairs ran manual first and five ran automatic first. Each of the
 20 runs used a fresh invocation requesting `gpt-6.2-astra` at medium effort.

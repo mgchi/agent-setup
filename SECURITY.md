@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Use GitHub's [private vulnerability reporting](https://github.com/mgchi/agent-setup/security/advisories/new)
+Use GitHub's [private vulnerability reporting](https://github.com/mgchi/glow-up/security/advisories/new)
 for a way around the disclosure guard, unexpected data access, credential
 exposure or any other security problem. Include the version, a small
 reproduction with made-up data, what you expected and what happened.

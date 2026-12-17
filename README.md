@@ -1,6 +1,6 @@
 # Glow Up
 
-[![Checks](https://github.com/mgchi/agent-setup/actions/workflows/ci.yml/badge.svg)](https://github.com/mgchi/agent-setup/actions/workflows/ci.yml)
+[![Checks](https://github.com/mgchi/glow-up/actions/workflows/ci.yml/badge.svg)](https://github.com/mgchi/glow-up/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Local memory and a second opinion for Claude Code and Codex.
@@ -40,7 +40,7 @@ and one signed-in client: Claude Code or Codex. On macOS, `brew install uv`
 installs uv.
 
 ```sh
-git clone https://github.com/mgchi/agent-setup.git glow-up
+git clone https://github.com/mgchi/glow-up.git
 ./glow-up/install --brief
 ~/.local/bin/glow-up project add my-project /path/to/project --brief
 ```
@@ -181,8 +181,8 @@ context and adviser results.
 ## Contributing
 
 Start with [CONTRIBUTING.md](CONTRIBUTING.md). Ask questions in
-[Discussions](https://github.com/mgchi/agent-setup/discussions) and report bugs in
-[Issues](https://github.com/mgchi/agent-setup/issues/new/choose).
+[Discussions](https://github.com/mgchi/glow-up/discussions) and report bugs in
+[Issues](https://github.com/mgchi/glow-up/issues/new/choose).
 
 ## License
 
