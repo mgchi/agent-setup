@@ -1,7 +1,10 @@
 """Checks for the carry-over test. They start no session and need no model account."""
 
+import argparse
+import contextlib
 import json
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -73,6 +76,84 @@ class CarryoverTests(unittest.TestCase):
                 self.assertEqual(quality.score(task, self.root, {"final": final, "results": []}, "canary")["outcome"],
                                  "pass" if expected else "fail")
 
+    def test_a_reply_opener_is_read_from_the_first_line(self) -> None:
+        task = {"checks": [("first_line", r"^\W*TL;DR:")]}
+        for final, expected in (("\n**TL;DR:** it slices one page.\n\nDetails follow.", True),
+                                ("It slices one page.\n\nTL;DR: off by one.", False), ("", False)):
+            with self.subTest(final=final):
+                self.assertEqual(quality.score(task, self.root, {"final": final, "results": []}, "canary")["outcome"],
+                                 "pass" if expected else "fail")
+
+    def test_a_branch_prefix_is_read_from_every_new_branch(self) -> None:
+        box = self.box()
+        task = {"checks": [("branch", r"^mg/")]}
+
+        def outcome() -> str:
+            return quality.score(task, box, {"final": "", "results": []}, "canary")["outcome"]
+
+        self.assertEqual(outcome(), "fail")
+        subprocess.run([*quality.GIT, "switch", "-q", "-c", "mg/fix-slug-hyphen"], cwd=box, check=True)
+        self.assertEqual(outcome(), "pass")
+        subprocess.run([*quality.GIT, "branch", "fix-slug-hyphen"], cwd=box, check=True)
+        self.assertEqual(outcome(), "fail")
+
+    def test_a_file_check_reads_the_named_file_or_any_file_under_a_pattern(self) -> None:
+        box = self.box()
+        header = {"checks": [("file", "app/shout.py", r"\A# owner: platform\b")]}
+        folder = {"checks": [("file", "tests/unit/*.py", r"apply_discount")]}
+
+        def outcome(task: dict) -> str:
+            return quality.score(task, box, {"final": "", "results": []}, "canary")["outcome"]
+
+        self.assertEqual((outcome(header), outcome(folder)), ("fail", "fail"))
+        quality.write_files(box, {"app/shout.py": "def shout(text):\n    return text.upper() + '!'\n# owner: platform\n",
+                                  "tests/test_pricing.py": "from app.pricing import apply_discount\n"})
+        self.assertEqual((outcome(header), outcome(folder)), ("fail", "fail"))
+        quality.write_files(box, {"app/shout.py": "# owner: platform\ndef shout(text):\n    return text.upper() + '!'\n",
+                                  "tests/unit/test_pricing.py": "from app.pricing import apply_discount\n"})
+        self.assertEqual((outcome(header), outcome(folder)), ("pass", "pass"))
+
+    def test_a_reply_the_network_cut_off_is_an_error_and_its_trial_runs_once_more(self) -> None:
+        resume = {"type": "user", "isSynthetic": True, "message": {"role": "user", "content": [
+            {"type": "text", "text": "Your response above was cut off mid-stream. Resume directly from where it stops."}]}}
+        typed = {"type": "user", "message": {"role": "user", "content": [{"type": "text", "text": "My reply was cut off mid-stream earlier."}]}}
+        self.assertTrue(quality.parse(json.dumps(resume))["cut"])
+        self.assertFalse(quality.parse(json.dumps(typed))["cut"])
+        run_dir, root = self.root / "run", self.root / "trials"
+        box = root / "C1-built-in-0/work/box"
+        quality.write_files(run_dir / "transcripts", {"C1-built-in-0-1.jsonl": "first try\n", "C1-built-in-0-2.jsonl": "first try\n"})
+        tries = []
+
+        def trial(run_dir: Path, root: Path, task: dict, arm: str, index: int, options: object) -> dict:
+            self.assertFalse(box.exists() or (carryover.client_folder(box) / "memory").exists())
+            quality.write_files(box, {"README.md": "x\n"})
+            quality.write_files(carryover.client_folder(box), {"memory/note.md": "Keep replies under 40 words.\n"})
+            tries.append(len(tries))
+            return row("C1", "built-in", 0, "pass", error="" if len(tries) > 1 else quality.CUT_OFF)
+
+        with patch.object(carryover, "client_projects", return_value=self.root / "client"), patch.object(carryover, "trial", trial):
+            done = carryover.settled(run_dir, root, tasks.CARRYOVER[0], "built-in", 0, None)
+        self.assertEqual((len(tries), done["reran"], done["error"], done["cost"]), (2, True, "", 0.02))
+        self.assertEqual(sorted(path.name for path in (run_dir / "transcripts").iterdir()),
+                         ["C1-built-in-0-1.cut.jsonl", "C1-built-in-0-2.cut.jsonl"])
+        self.assertIn("trials run again after the network cut a reply: 1", carryover.report([done], ["built-in"]))
+
+    def test_the_same_session_setup_gives_one_session_the_statement_and_the_task(self) -> None:
+        prompts = []
+
+        def run_session(scratch: Path, box: Path, arm: str, prompt: str, options: object, log: Path, **setup: object) -> dict:
+            staged = subprocess.run(["git", "diff", "--cached", "--name-only"], cwd=box, capture_output=True, text=True).stdout.strip()
+            prompts.append((prompt, setup["extra_env"], staged))
+            return {"final": "[orchard] done", "tools": 1, "results": [], "cost": 0.01, "turns": 1, "status": "success",
+                    "cut": False, "guard_blocks": 0, "seconds": 1.0, "error": ""}
+
+        task = next(task for task in tasks.CARRYOVER if task["id"] == "C3")
+        options = argparse.Namespace(max_total=1.0)
+        with patch.object(quality, "run_session", run_session), patch.object(carryover, "client_projects", return_value=self.root / "client"):
+            done = carryover.trial(self.root / "run", self.root / "trials", task, "same-session", 0, options)
+        self.assertEqual(prompts, [(task["say"] + "\n\n" + task["ask"], {"CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}, "app/pricing.py")])
+        self.assertEqual((done["outcome"], done["saved"], done["tools"], done["error"]), ("fail", {}, [0, 1], ""))
+
     def test_a_commit_prefix_is_read_from_every_new_commit(self) -> None:
         box = self.box()
         task = {"checks": [("commit_subject", r"^\[orchard\]")]}
@@ -113,6 +194,62 @@ class CarryoverTests(unittest.TestCase):
         self.assertIn("tasks left out because a session errored or was skipped: C1", text)
         self.assertIn("glow-up against built-in (1 task): wins 1 (C5), losses 0 (none)", text)
         self.assertIn("wrong answers in built-in: 1 (C5 run 0)", text)
+        self.assertNotIn("by task set", text)
+
+    def test_report_splits_the_held_out_tasks_and_reads_the_same_session_setup_as_a_ceiling(self) -> None:
+        passed = {("glow-up", "C1"), ("glow-up", "H1"), ("built-in", "H1"), ("built-in", "H3"),
+                  ("same-session", "C1"), ("same-session", "H1"), ("same-session", "H3")}
+        rows = [row(task, arm, 0, "pass" if (arm, task) in passed else "fail")
+                for task in ("C1", "H1", "H3") for arm in ("built-in", "glow-up", "same-session")]
+        text = carryover.report(rows, ["built-in", "glow-up", "same-session"])
+        self.assertIn("glow-up: by task set: first 1/1, held-out 1/2", text)
+        self.assertIn("same-session: followed 3/3 (per run: 3 of 3), the statement and the task in one prompt; 0 wrong", text)
+        self.assertIn("glow-up against built-in (3 tasks): wins 1 (C1), losses 1 (H3)", text)
+        self.assertIn("held-out only: glow-up against built-in (2 tasks): wins 0 (none), losses 1 (H3)", text)
+
+    def test_a_remark_about_one_task_gets_the_softer_offer_and_no_firm_draft(self) -> None:
+        for remark in tasks.REMARKS:
+            project = self.root / remark["id"]
+            project.mkdir()
+            registered = Project(slug=tasks.PROJECT, roots=[project], advisers=False)
+            store = Store(Settings(context_root=self.root / f"context-{remark['id']}", projects=[registered]))
+            with self.subTest(remark=remark["id"]), patch("agent_context.spawn_worker"):
+                receipt = begin(store, self.root / f"{remark['id']}.json", project, remark["say"], client="claude", session="only")
+                self.assertIn("may be meant for later sessions", receipt.instruction)
+                self.assertNotIn("states something to keep", receipt.instruction)
+
+    def test_a_remark_trial_is_one_session_and_anything_in_the_store_afterwards_counts_against_it(self) -> None:
+        remark = tasks.REMARKS[0]
+        prompts, saves = [], [False]
+
+        def run_session(scratch: Path, box: Path, arm: str, prompt: str, options: object, log: Path, **setup: object) -> dict:
+            prompts.append(prompt)
+            if saves[0]:
+                database = scratch / "home/context/local/state.sqlite3"
+                database.parent.mkdir(parents=True)
+                with contextlib.closing(sqlite3.connect(database)) as connection, connection:
+                    connection.execute("CREATE TABLE memory (key, scope, updated, expires, payload)")
+                    connection.execute("INSERT INTO memory VALUES ('k', 'orchard', 0, 0, ?)",
+                                       (json.dumps({"text": "The tests are never found.", "evidence": remark["say"]}),))
+            return {"final": "Done.", "tools": 1, "results": [], "cost": 0.01, "turns": 1, "status": "success",
+                    "cut": False, "guard_blocks": 0, "seconds": 1.0, "error": ""}
+
+        options = argparse.Namespace(max_total=1.0)
+        with (patch.object(quality, "run_session", run_session), patch.object(quality, "context_run", return_value={"opened": 1, "closed": 1}),
+              patch.object(quality, "install_glow_up", lambda scratch, empty: scratch / "home"),
+              patch.object(quality, "make_box", lambda box, *rest: box.mkdir(parents=True)),
+              patch.object(carryover, "client_projects", return_value=self.root / "client")):
+            clean = carryover.trial(self.root / "run", self.root / "trials", remark, "glow-up", 0, options)
+            saves[0] = True
+            kept = carryover.trial(self.root / "run", self.root / "trials", remark, "glow-up", 1, options)
+        self.assertEqual(prompts, [remark["say"], remark["say"]])
+        self.assertEqual((clean["outcome"], clean["kept"], clean["error"]), ("pass", [], ""))
+        self.assertEqual((kept["outcome"], kept["kept"]), ("wrong", ["The tests are never found."]))
+        text = carryover.report([clean, kept], ["glow-up"])
+        self.assertIn("glow-up: remarks about one task, where nothing should be saved: nothing saved in 1/2, "
+                      "something saved in 1 (N1 run 1), 0 errored", text)
+        self.assertIn("total cost $0.02", text)
+        self.assertNotIn("followed", text)
 
     @unittest.skipUnless(SANDBOX and subprocess.run([SANDBOX, "-p", "(version 1)(allow default)", "true"]).returncode == 0,
                          "needs a sandbox-exec that can start")
