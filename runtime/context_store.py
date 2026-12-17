@@ -557,8 +557,18 @@ def git(cwd: Path, arguments: list[str], timeout: int = 5) -> str:
         return ""
 
 
+def word_key(word: str) -> str:
+    """One key for a word's plural, -ed and -ing forms, so a request about a release finds a note on releases."""
+    for endings in (("ies", "es", "s"), ("ing", "ed")):
+        for ending in endings:
+            if word.endswith(ending) and len(word) - len(ending) >= 3 and not word.endswith("ss"):
+                word = word[:-len(ending)] + ("y" if ending == "ies" else "")
+                break
+    return word.removesuffix("e")
+
+
 def terms(query: str) -> set[str]:
-    return {word for word in re.findall(r"[a-z0-9][a-z0-9_-]{2,}", query.lower()) if word not in _STOP_WORDS}
+    return {word_key(word) for word in re.findall(r"[a-z0-9][a-z0-9_-]{2,}", query.lower()) if word not in _STOP_WORDS}
 
 
 def empty_project_note(path: Path, root: Path, scope: str, body: str) -> bool:

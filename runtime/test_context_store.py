@@ -169,6 +169,15 @@ class ContextTests(unittest.TestCase):
         self.assertTrue(self.store.remember(self.memory(key="release-day", kind="decision", scope="example",
                                                         text="Releases go out on Thursdays.", evidence=aside)))
 
+    def test_a_decision_loads_for_a_request_that_uses_another_form_of_its_word(self) -> None:
+        stated = "We decided that releases go out on Thursdays."
+        self.store.capture(Capture(run_id="test", prompt=stated, scope="example"))
+        self.store.remember(self.memory(key="ship-day", kind="decision", scope="example", text="Releases go out on Thursdays.", evidence=stated))
+        for request in ("Which day of the week do we release?", "When is the next one released?", "Plan the releasing steps."):
+            with self.subTest(request=request):
+                self.assertIn("Releases go out on Thursdays.", self.store.load(self.project, request).text)
+        self.assertNotIn("Releases go out on Thursdays.", self.store.load(self.project, "Rename a function.").text)
+
     def test_what_the_user_stated_leads_the_packet_and_untrusted_background_follows(self) -> None:
         decision = self.memory(key="editor", kind="decision", scope="example", text="Ship the editor this week.",
                                evidence="I decided to ship the editor this week.")
