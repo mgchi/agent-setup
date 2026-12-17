@@ -14,7 +14,7 @@ Each release lists what changed for someone who uses Glow Up. `glow-up --version
 ### Added
 
 - `glow-up memory list` prints every saved entry with its scope, key, text and the line it came from. `glow-up forget --scope <scope> --key <key>` removes one.
-- The carry-over test counts anything a second session saves from its own task, runs four one-task requests that have no standing word, and fails its self-test when a file the installer writes already holds a test statement.
+- The carry-over test counts anything a second session saves from its own task, runs four one-task requests that have no standing word, and fails its self-test when a file the installer writes already holds a test statement. A fifth set of six statements was worded after this release's save rules were final.
 
 ### Fixed
 
