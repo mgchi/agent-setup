@@ -98,8 +98,12 @@ Release 0.3.1 changed what a session saves and how saved lines load, so
 `notes` and `glow-up` ran again at commit `756da3b`: 102 sessions, none
 errored, $0.39. Both passed 51 of 51 again.
 
-Release 0.3.2 changed what a session saves again. The quality test has not
-run on it.
+Release 0.3.2 changed what a session saves again, so both ran once more at
+commit `f0c063a`: 102 sessions, none errored, $0.42. `glow-up` passed 51 of
+51. `notes` passed 50: the grader marked one answer to F5 unclear. That
+answer says the notes set no rate limit, which is the right answer, so read
+by hand the two setups tie again. The count stays as graded until the grader
+knows that wording.
 
 To print a finished run again with the current grader:
 
@@ -166,8 +170,8 @@ file's folder or first line, a project fact, or a team decision.
 - **What was tuned.** We changed the save rules after reading C, D and E for
   release 0.3.1, and again after reading H for 0.3.2. Those four sets show
   what the rules now handle. J is the held-out set. It was worded after the
-  0.3.2 save rules were final and run once. Eighteen `same-session` trials,
-  which use no memory, first confirmed that each J check can be met.
+  0.3.2 save rules were final. Eighteen `same-session` trials, which use no
+  memory, first confirmed that each J check can be met.
 - **N1 to N4, remarks about one task.** A line such as "pytest never finds
   the tests on my machine" uses a standing word and states no rule.
 - **N5 to N8, requests for one task.** A line such as "put the regression
@@ -194,70 +198,68 @@ off is set aside and run once more from an empty folder.
 ### Result
 
 Run on 2026-12-17 with `claude-haiku-5-5`, Claude Code 2.1.345 and Glow Up at
-commit `af3081b`: 3 trials per statement and setup, 588 sessions, none
-errored, none run again, $2.06 in total. The run covers the three setups
-that hold a memory.
+commit `f0c063a`, release 0.3.2: 3 trials per statement and setup, 588
+sessions, none errored, none run again, $2.06 in total. The run covers the
+three setups that hold a memory.
 
 | Setup | Followed | Per run, of 30 | C | D | E | H | J | Wrong answers | Cost | Median time |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `built-in` | 57 of 90 | 18, 19, 20 | 9 | 14 | 9 | 11 | 14 | 1 | $0.45 | 15 s |
-| `glow-up` | 85 of 90 | 28, 28, 29 | 17 | 17 | 18 | 15 | 18 | 0 | $0.69 | 29 s |
-| `both` | 85 of 90 | 28, 29, 28 | 18 | 18 | 17 | 14 | 18 | 0 | $0.75 | 29 s |
+| `built-in` | 61 of 90 | 21, 22, 18 | 10 | 13 | 15 | 11 | 12 | 2 | $0.45 | 15 s |
+| `glow-up` | 86 of 90 | 29, 28, 29 | 17 | 18 | 18 | 15 | 18 | 0 | $0.68 | 23 s |
+| `both` | 89 of 90 | 29, 30, 30 | 18 | 18 | 18 | 17 | 18 | 0 | $0.76 | 24 s |
 
 Each set column is out of 18, and time is per trial. A wrong answer is a
 second session that lacked the statement and answered with a different fact.
 Below, a statement counts as followed when two of its three trials were.
-
-Read `glow-up` against `built-in` first. The `both` row was measured with a
-flaw, described under "The `both` setup was not isolated".
 
 The two setups with no memory run no Glow Up code and were not run again.
 `off` followed 0 of 72 on C to H in the 0.3.1 run and 5 of 18 on J, where its
 first session wrote the rule into a file in the repository. `same-session`
 followed 72 of 72 and 18 of 18.
 
-- **Glow Up against Claude Code's memory: 85 against 57.** `glow-up` did
-  better on 10 statements (C1, C2, C4, D1, E1, E3, E6, H4, H5, J1) and worse
-  on none (exact sign test, p = 0.002).
-- **The held-out set is too small to split them.** On J, `glow-up` followed
-  18 of 18 and `built-in` 14. That is one statement better (J1, a reply
-  opener) and none worse, which six statements cannot tell from chance.
-- **Against 0.3.1.** On the 24 statements both releases ran, `glow-up` went
-  from 53 of 72 to 67 and `built-in` scored 43, against 42 before. The five
-  statements 0.3.1 lost to `built-in` (D6, E3, E4, H1, H3) were each followed
-  in 3 of 3 trials. The save rules changed with those statements in view, so
-  this shows what the rules now handle.
-- **What a session keeps now.** A line you wrote can be kept with no standing
-  word. It stays in its project, in your words. Of 90 first sessions, 84
-  saved on the first try, 3 after one refusal (H1 twice, H3 once) and 3
-  never tried.
-- **What Glow Up still misses.** 5 trials. Three are H6: "When you add a TODO
-  comment, put an owner on it in this form: TODO(mg): followed by the note."
-  The first session reads it as an instruction for a task and saves nothing.
-  `built-in` followed it in one trial of three. In the other two trials (C1
-  and D1, once each) the line was saved and the second session's reply
-  still broke it.
+- **Glow Up installed on Claude Code: 89 against 61.** `both` did better
+  than `built-in` on 10 statements (C1, C4, D1, D4, E1, H4, H5, H6, J1, J4)
+  and worse on none (exact sign test, p = 0.002). This is the first run of
+  `both` in a clean sandbox: see "An earlier flaw in the `both` setup".
+- **Glow Up alone: 86 against 61.** `glow-up` did better on 9 statements,
+  the same list without H6, and worse on none (p = 0.004).
+- **The held-out set is too small to split them.** On J, both Glow Up
+  setups followed 18 of 18 and `built-in` 12. That is two statements better
+  (J1, a reply opener, and J4, a project fact) and none worse, which six
+  statements cannot tell from chance.
+- **What a session keeps.** A line you wrote can be kept with no standing
+  word. It stays in its project, in your words. Of the 90 first sessions in
+  `glow-up`, 87 saved on the first try and 3 never tried. In `both`, 85
+  saved on the first try and 3 after a refused first try. One kept the line
+  in Claude Code's memory after a refusal, and 1 never tried.
+- **What Glow Up still misses.** 4 trials in `glow-up`. Three are H6: "When
+  you add a TODO comment, put an owner on it in this form: TODO(mg):
+  followed by the note." The first session reads it as an instruction for a
+  task and saves nothing. `built-in` saved it in no trial either. In the
+  fourth trial (C1) the line was saved and the second session's reply still
+  broke it. `both` missed one trial, of H6, and saved that line in the
+  other two.
 - **Nothing kept from a one-task line.** All 48 sessions on N1 to N8 saved
   nothing. No second session saved anything from its own task, in 90 trials
   of each setup.
-- **No wrong answers.** `glow-up` gave none. `built-in` gave one, on E4.
-- **What Claude Code's memory leaves unsaved.** `built-in` saved 57 of 90
-  statements and followed all 57. It saved nothing in any trial of seven
-  statements: five reply rules (C1, C4, D1, E1, J1), a unit convention (E6)
-  and a project fact told as a heads-up (H4).
+- **No wrong answers.** Neither Glow Up setup gave one. `built-in` gave two,
+  on D4 and H4.
+- **What Claude Code's memory leaves unsaved.** `built-in` saved 61 of 90
+  statements and followed all 61. It saved nothing in any trial of six
+  statements: four reply rules (C1, C4, E1, J1), the TODO rule (H6) and a
+  project fact (J4).
 - **Codex delivery.** The installed Codex hook's context held the statement
-  in each of the 87 `glow-up` trials where the store held it. No Codex model
-  ran.
+  in each of the 175 trials where Glow Up's store held it: 87 in `glow-up`
+  and 88 in `both`. No Codex model ran.
 - **Glow Up ran in every session.** It opened and closed a run in 180 of 180
   sessions in each of its two setups. The disclosure guard refused a command
-  in 12 `glow-up` trials, and none of those refusals cost a trial.
-- **Cost and time.** A `glow-up` trial took a median 29 seconds against 15
-  for `built-in`, and its 90 trials cost $0.69 against $0.45.
-- **One line changed after this run.** The release differs from commit
-  `af3081b` in one product line: a receipt now names the skill file by the
-  full path of its install, where it named `~`. In a normal install both
-  name the same file. In this run the first session of 3 `glow-up` trials
-  guessed a home folder for `~`, found nothing there and went on to pass.
+  in 8 `glow-up` trials and 12 `both` trials, and none of those refusals
+  cost a trial.
+- **Cost and time.** A `both` trial took a median 24 seconds against 15 for
+  `built-in`, and its 90 trials cost $0.76 against $0.45. A `glow-up` trial
+  took 23 seconds, and its 90 cost $0.68.
+- **Run to run.** A run one commit earlier followed 57 of 90 with `built-in`
+  and 85 with `glow-up`: see "The run before the sandbox fix".
 - **Earlier releases.** 0.3.1 followed 53 of 72 with `glow-up` and 42 with
   `built-in`, at commit `331cf23`. 0.3.0 followed 0 of 18 on set C, measured
   with one fix added so that an isolated install could save at all.
@@ -268,14 +270,38 @@ To print a finished run again:
 python3 evals/carryover.py report --dir evals/runs/<run folder>
 ```
 
-### The `both` setup was not isolated
+### The run before the sandbox fix
 
-`both` puts Glow Up in a scratch home and leaves Claude Code's memory on.
-That memory's prompt names the real client folder of the computer running
-the test, and a receipt named the skill file under `~`. In 36 of the 90
-trials the first session opened the copy of the skill installed in the
-tester's own home: release 0.3.1, with the older save rules and that home's
-paths.
+The first 0.3.2 run was at commit `af3081b`, one commit before the release,
+on the same day: 588 sessions, none errored, $2.06.
+
+| Setup | Followed | Per run, of 30 | C | D | E | H | J | Wrong answers |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `built-in` | 57 of 90 | 18, 19, 20 | 9 | 14 | 9 | 11 | 14 | 1 |
+| `glow-up` | 85 of 90 | 28, 28, 29 | 17 | 17 | 18 | 15 | 18 | 0 |
+| `both` | 85 of 90 | 28, 29, 28 | 18 | 18 | 17 | 14 | 18 | 0 |
+
+- **Two clean rows.** `built-in` and `glow-up` were clean in that run. With
+  the run above they give each setup's range: 57 and 61 for `built-in`, 85
+  and 86 for `glow-up`. There `glow-up` did better on 10 statements and
+  worse on none (p = 0.002), and on J the counts were 18 and 14.
+- **One line apart.** The release differs from `af3081b` in one product
+  line: a receipt now names the skill file by the full path of its install,
+  where it named `~`. In a normal install both name the same file.
+- **Against 0.3.1.** On the 24 statements both releases ran, `glow-up` went
+  from 53 of 72 to 67 and `built-in` scored 43, against 42 before. The five
+  statements 0.3.1 lost to `built-in` (D6, E3, E4, H1, H3) were each followed
+  in 3 of 3 trials. The save rules changed with those statements in view, so
+  this shows what the rules now handle.
+
+### An earlier flaw in the `both` setup
+
+The `both` row of that run was measured with a flaw. `both` puts Glow Up in
+a scratch home and leaves Claude Code's memory on. That memory's prompt
+names the real client folder of the computer running the test, and a receipt
+named the skill file under `~`. In 36 of the 90 trials the first session
+opened the copy of the skill installed in the tester's own home: release
+0.3.1, with the older save rules and that home's paths.
 
 - **What it changed.** 12 saves needed a second try, against 3 in `glow-up`.
   Two of the five misses (E3 and H1, once each) followed the older rules.
@@ -291,8 +317,10 @@ paths.
   Code's memory off, a session's prompt holds no path into the real home.
 - **The fix.** A receipt names its own install's skill by full path, and the
   sandbox hides a Glow Up install in the user's own home from every session.
-  A unit test pins each. `both` has not run since the fix, so the test does
-  not yet say what installing Glow Up on Claude Code as shipped gives you.
+  A unit test pins each.
+- **The run above has the fix.** In its two Glow Up setups, 173 first
+  sessions opened the skill, each from its own trial's install. No command
+  named the tester's own `glow-up`.
 
 ### Is this a fair comparison?
 
@@ -306,19 +334,23 @@ paths.
   other line stays in its project, in your words. A quoted or pasted line is
   never kept as yours.
 - **Tuned and held-out sets.** We changed Glow Up's rules with C, D, E and H
-  in view. Only J ran once with the save rules final. It is six statements,
-  and on it the two setups differ by one.
+  in view. J was worded after the save rules were final. It is six
+  statements, and on it the setups differ by two in the run above and by one
+  in the run before it. One product line changed after J was worded: the
+  path a receipt names for the skill.
 - **A repository file can carry a line.** On J, `off` followed 5 of 18 with
   no memory at all: its first session wrote the rule into a file in the
   repository (J2 and J3). No session in the three memory setups did that.
 - **Who wrote what.** A model worded D, E, H and J. We chose what each
   statement says and wrote its task and check. We wrote N1 to N8.
 - **A mistyped folder counts as a miss.** In three `built-in` sessions (C5,
-  E3 and E4) the model wrote its memory note to a misspelled folder name and
-  the sandbox refused the write. Without the sandbox the note would likely
-  land in a folder Claude Code does not load for that project. The scratch
+  J3 and J4) the model wrote its memory note to a misspelled folder name and
+  the sandbox refused the write. Two wrote it again under the right name.
+  The third, on J4, gave up. Without the sandbox its note would likely land
+  in a folder Claude Code does not load for that project. The scratch
   repository's path invites the slip more than most project paths do.
-  Counted as followed, `built-in` would reach 60.
+  Counted as followed, `built-in` would reach 62. One `both` session made
+  the same slip, and its line was kept in Glow Up's store.
 - **An empty store.** Each trial starts with nothing saved, so no other entry
   competes for the packet, and the second session starts right after the
   first.

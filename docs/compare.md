@@ -30,9 +30,9 @@ Checked on 2026-12-16. Sources are at the end.
   keep. Glow Up lets the session keep a line you wrote: one that says it is
   standing or decided can apply to every project, and any other stays in its
   project in your words. In Glow Up's [carry-over test](../evals/README.md),
-  Claude Code's memory saved nothing for five of six reply-format
-  preferences, and Glow Up saved nothing for one rule worded as an
-  instruction for a task.
+  Claude Code's memory saved nothing for four of six reply-format
+  preferences, and Glow Up on its own saved nothing for one rule worded as
+  an instruction for a task.
 - **What runs.** The built-in options need nothing extra. Glow Up installs
   hooks and a command. Nothing stays running between sessions, apart from a
   daily cleanup job on macOS. claude-mem runs a local worker with a web page,

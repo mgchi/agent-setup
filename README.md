@@ -48,12 +48,12 @@ clients. The page has the method, the limits and the command to rerun it.
 The [carry-over test](evals/README.md#carry-over-test) tells one session a
 preference, a decision or a fact, then gives a fresh session a task where it
 matters: 30 statements, three trials each, on the same model. Claude Code with
-its own memory followed 57 of 90. Glow Up with that memory off followed 85,
-better on 10 statements and worse on none. On the six statements worded after
-its save rules were final the counts were 14 and 18 of 18, a gap of one
-statement. Two limits: Glow Up still leaves one kind of line unsaved, and the
-setup with both memories on, which also followed 85, ran with a flaw the page
-describes and has not run again.
+its own memory followed 61 of 90. With Glow Up installed on top it followed
+89, better on 10 statements and worse on none. Glow Up with that memory off
+followed 86. On the six statements worded after its save rules were final the
+counts were 12 and 18 of 18, a gap of two statements. Two limits: this is one
+run on one model, and on its own Glow Up still leaves one kind of line
+unsaved.
 
 ## Quick start
 
@@ -225,8 +225,6 @@ macOS and Linux, and Windows is unsupported.
 
 ## Roadmap
 
-- Run the carry-over test's `both` setup again, now that its sandbox hides
-  the tester's own install.
 - Save a rule worded as an instruction for a task, the one kind of line the
   carry-over test shows Glow Up still leaves unsaved.
 - Measure what the tests leave out: Codex sessions and a larger set of notes.

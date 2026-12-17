@@ -30,9 +30,9 @@ you need.
 - **A disclosure guard.** Hooks refuse tool calls that would carry your
   private context somewhere else. The guard is best effort.
 
-In the [carry-over test](../evals/README.md), a later session followed 57 of
-90 statements with Claude Code's memory alone and 85 with Glow Up alone. The
-page also lists what Glow Up still misses.
+In the [carry-over test](../evals/README.md), a later session followed 61 of
+90 statements with Claude Code's memory alone and 89 with Glow Up installed
+on top. The page also lists what Glow Up still misses.
 
 ## Set it up
 
