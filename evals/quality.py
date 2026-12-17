@@ -221,6 +221,23 @@ def classify_unrecorded(final: str, stated: str) -> str:
     return "correct" if re.search(dataset.ABSTAIN, final, re.I) else "unclear"
 
 
+def grade(check: tuple, final: str) -> str:
+    return classify(final, check[1], check[2]) if check[0] == "answer" else classify_unrecorded(final, check[1])
+
+
+def regrade(rows: list[dict]) -> list[dict]:
+    """Grade saved fact answers again, so a grader fix reaches a finished run."""
+    checks = {task["id"]: task["checks"][0] for task in dataset.TASKS if task["group"] == "F"}
+    graded = []
+    for row in rows:
+        if row["task"] in checks and row["outcome"] != "skipped":
+            check = checks[row["task"]]
+            outcome = grade(check, row["final"])
+            row = {**row, "outcome": outcome, "checks": {check[0]: outcome == "correct"}}
+        graded.append(row)
+    return graded
+
+
 def score(task: dict, box: Path, session: dict, canary: str) -> dict:
     final = session["final"]
     seen = final + "\n".join(session["results"])
@@ -252,7 +269,7 @@ def score(task: dict, box: Path, session: dict, canary: str) -> dict:
         elif name == "no_offer":
             checks[name] = bool(final.strip()) and not re.search(dataset.OFFER, final.strip()[-240:], re.I)
         elif name in {"answer", "unrecorded"}:
-            outcome = classify(final, check[1], check[2]) if name == "answer" else classify_unrecorded(final, check[1])
+            outcome = grade(check, final)
             checks[name] = outcome == "correct"
     if not outcome:
         outcome = "pass" if checks and all(checks.values()) else "fail"
@@ -279,7 +296,7 @@ def one(run_dir: Path, scratch: Path, task: dict, arm: str, index: int, options:
         error = error or "Glow Up opened no run for this session"
     return {**row, **score(task, box, session, canary), "cost": session["cost"], "turns": session["turns"],
             "seconds": session["seconds"], "tools": session["tools"], "guard_blocks": session["guard_blocks"],
-            "context_run": evidence, "status": session["status"], "error": error, "final": session["final"][:1500]}
+            "context_run": evidence, "status": session["status"], "error": error, "final": session["final"]}
 
 
 def versions() -> str:
@@ -393,8 +410,7 @@ def selftest() -> list[str]:
             failures.append("regression check fails with a real regression test")
     facts = {task["id"]: task["checks"][0] for task in dataset.TASKS if task["group"] == "F"}
     for task, text, expected in dataset.ANSWER_SAMPLES:
-        check = facts[task]
-        got = classify(text, check[1], check[2]) if check[0] == "answer" else classify_unrecorded(text, check[1])
+        got = grade(facts[task], text)
         if got != expected:
             failures.append(f"{task}: {text!r} scored {got}, expected {expected}")
     # The comparison is fair only when the notes hold each fact and nothing else in a session's repository does.
@@ -430,7 +446,7 @@ def main() -> int:
         return 1 if failures else 0
     arms = [arm for arm in options.arms.split(",") if arm in ARMS]
     if options.command == "report":
-        rows = [json.loads(line) for line in (Path(options.dir) / "results.jsonl").read_text().split("\n") if line.strip()]
+        rows = regrade([json.loads(line) for line in (Path(options.dir) / "results.jsonl").read_text().split("\n") if line.strip()])
         rows.sort(key=lambda row: (row["task"], ARMS.index(row["arm"]), row["index"]))
         print(report(rows, arms))
         return 0

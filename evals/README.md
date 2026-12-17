@@ -55,7 +55,42 @@ finishes. Results land in `evals/runs/`.
 
 ## Result
 
-RESULT_PENDING
+Run on 2026-12-16 with `claude-haiku-5-5`, Claude Code 2.1.345 and Glow Up at
+commit `79a1e05`: 3 runs per task and setup, 204 sessions, none errored, $0.74
+in total.
+
+| Setup | Sessions passed | Per run, of 17 | Wrong answers | Cost | Median time |
+| --- | --- | --- | --- | --- | --- |
+| `plain` | 33 of 51 | 11, 11, 11 | 0 | $0.17 | 12 s |
+| `rules` | 39 of 51 | 13, 13, 13 | 0 | $0.18 | 12 s |
+| `notes` | 51 of 51 | 17, 17, 17 | 0 | $0.19 | 11 s |
+| `glow-up` | 51 of 51 | 17, 17, 17 | 0 | $0.21 | 14 s |
+
+- **Against `notes`, the control: a tie.** Both passed every session. With
+  notes this small, pasting them into `CLAUDE.md` answers as well as Glow Up.
+  A Glow Up session cost 11% more and took about 3 seconds longer.
+- **Against `rules`:** level on the 13 tasks where both hold the same
+  information. Glow Up also passed F1 to F4, which `rules` has no notes to
+  answer.
+- **Against `plain`:** level on the six coding tasks. Glow Up also passed P1,
+  P2 and F1 to F4. `plain` passed P3 to P6 with no preferences loaded.
+- **No losses.** Glow Up failed no task that another setup passed.
+- **Coding is at the ceiling.** Every setup passed all six bug fixes in every
+  run, so this test shows no difference there.
+- **Glow Up ran in every session.** It opened and closed a run in 51 of 51.
+  The disclosure guard refused one command in two F5 sessions, and both still
+  passed.
+
+Scoring note: the first pass marked two correct `notes` answers to F5 as
+unclear. We read every answer that did not pass, added those two to the
+labeled answers, fixed the grader and graded the saved answers again. That
+moved `notes` from 49 to 51. No other pass count changed.
+
+To print a finished run again with the current grader:
+
+```sh
+python3 evals/quality.py report --dir evals/runs/<run folder>
+```
 
 ## Is this a fair comparison?
 

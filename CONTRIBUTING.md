@@ -110,12 +110,28 @@ Run `./scripts/check` before you submit. CI repeats it on macOS and Linux.
 Passing tests cannot prove a change works with every hosted model or client,
 so say what you ran and what you left unverified.
 
-## Measuring context and advice
+## Measuring quality
 
-`runtime/evaluate_context.py` is an opt-in pilot. On six made-up decision
-cases it compares the task alone, facts pasted by hand, facts loaded by the
-runtime, and the runtime answer after advice. It uses fictional context in a
-temporary store and reads only the adviser definitions from your settings.
+`evals/quality.py` compares Claude Code sessions with and without Glow Up on
+17 made-up tasks. [evals/README.md](evals/README.md) has the method, the
+latest result and its limits.
+
+```sh
+python3 evals/quality.py selftest
+python3 evals/quality.py run --max-total 3
+```
+
+`selftest` is free and runs with the unit tests. `run` starts 204 paid
+sessions on your own Claude account, about $0.75 on `claude-haiku-5-5`, and
+needs macOS. Run it after you change what a session loads: the instruction
+templates, the hooks or context retrieval. Read every answer that did not
+pass before you trust a count, then put the new result in `evals/README.md`.
+
+`runtime/evaluate_context.py` is an older opt-in pilot. On six made-up
+decision cases it compares the task alone, facts pasted by hand, facts loaded
+by the runtime, and the runtime answer after advice. It uses fictional context
+in a temporary store and reads only the adviser definitions from your
+settings.
 
 ```sh
 ~/.local/share/agent-context/.venv/bin/python runtime/evaluate_context.py \
@@ -123,18 +139,13 @@ temporary store and reads only the adviser definitions from your settings.
 ```
 
 Two trials make up to 20 model calls and can cost money. Pick a new output
-filename for each run, because an existing report is never overwritten. The
-report records failures, the models requested and reported, and elapsed time.
-It does not measure cost.
+filename for each run, because an existing report is never overwritten.
 
-Results so far:
+Earlier pilots, each a dated record:
 
 - [Supplied-context pilot](experiments/context-pilot.md)
 - [First use and ten project tasks](experiments/first-use-and-project-tasks.md)
 - [Plain and structured handoffs](experiments/handoff-pilot.md)
-
-These pilots are small. They check that context reaches the agent, and they
-say nothing yet about coding quality on real tasks.
 
 ## License
 

@@ -31,6 +31,15 @@ Codex can also review a draft answer as independent advisers.
   ends a Claude Code turn, the agent hands the work to a fresh turn, up to ten
   times per request.
 
+## Does it help?
+
+The [quality test](evals/README.md) ran 17 made-up tasks three times each on
+`claude-haiku-5-5`. Plain Claude Code passed 33 of 51 sessions, a hand-written
+rules file 39 and Glow Up 51. A rules file with every project note pasted in
+also passed 51, so with a small set of notes Glow Up matches a file you keep
+by hand. Its part is keeping that information current and loading it in both
+clients. The page has the method, the limits and the command to rerun it.
+
 ## Quick start
 
 You need Git, [uv](https://docs.astral.sh/uv/getting-started/installation/)
@@ -195,8 +204,15 @@ edits. Your settings, notes and saved memory stay.
 ## Status
 
 This is an early release. macOS is the tested platform. CI runs the checks on
-macOS and Linux, and Windows is unsupported. Next up: more clients and
-platforms, and a clearer view of saved context and adviser results.
+macOS and Linux, and Windows is unsupported.
+
+## Roadmap
+
+- Measure what the quality test leaves out: a preference saved in one session
+  and followed in the next, Codex sessions, and a larger set of notes.
+- Linux: schedule the daily cleanup and run the quality test there.
+- A clearer view of saved context and adviser results.
+- More clients.
 
 ## Contributing
 

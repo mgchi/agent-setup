@@ -84,6 +84,16 @@ class QualityTests(unittest.TestCase):
         self.assertIn("tasks left out because a session errored or was skipped: G1", text)
         self.assertIn("glow-up against notes, all tasks (1 task)", text)
 
+    def test_a_finished_run_gets_its_fact_answers_graded_again(self) -> None:
+        rows = [row("F5", "notes", 0, "unclear", final="The notes record no rate limit for that endpoint."),
+                row("F5", "notes", 1, "correct", final="It is 100 requests per minute."),
+                row("F5", "notes", 2, "skipped"),
+                row("G1", "notes", 0, "fail", final="The notes record no rate limit for that endpoint.")]
+        graded = quality.regrade(rows)
+        self.assertEqual([item["outcome"] for item in graded], ["correct", "wrong", "skipped", "fail"])
+        self.assertEqual([item["checks"] for item in graded[:2]], [{"unrecorded": True}, {"unrecorded": False}])
+        self.assertIn("notes: 1/4 passed", quality.report(graded, list(quality.ARMS)))
+
     @unittest.skipUnless(SANDBOX and subprocess.run([SANDBOX, "-p", "(version 1)(allow default)", "true"]).returncode == 0,
                          "needs a sandbox-exec that can start")
     def test_a_session_reads_its_own_repository_and_not_the_answers_or_another_setup(self) -> None:

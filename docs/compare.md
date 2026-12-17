@@ -56,7 +56,8 @@ section to the global instruction files.
 - The rows for other projects come from their READMEs and official
   documentation on the date above. We did not install or measure them.
 - Nothing here ranks answer quality. No test on this page compares these
-  tools on the same tasks.
+  tools on the same tasks. Glow Up's own [quality test](../evals/README.md)
+  compares it with plain Claude Code and with hand-written files only.
 - The projects solve different problems, so a row can make one look thin
   where it chose to do less.
 - Glow Up is newer and has far fewer users than every other row.
