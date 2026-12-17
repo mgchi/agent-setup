@@ -16,9 +16,9 @@ from unittest.mock import patch
 
 from context_store import Capture, Cooldown, LocalAdapter, Memory, Project, Settings, Store, atomic_text, digest, load_settings, lock, save_model
 from agent_context import (
-    CONTINUATION, Advice, CheckpointInput, HookInput, LocalCompletion, MemoryDraft, PhaseResult, UnknownRun,
+    CONTINUATION, VERSION, Advice, CheckpointInput, HookInput, LocalCompletion, MemoryDraft, PhaseResult, UnknownRun,
     add_project, begin, brief_status, call_provider, check_advisers, checkpoint, cli_command, collect, first_project_prompt, hook, list_advisers, main, parser, read_run, release,
-    adviser_stats, client_version, cooldown_seconds, finish, local_checkpoint, provider_slot, refresh, review, run_adapter, run_path, select_providers, set_adviser, update_toolkit, worker,
+    adviser_stats, client_version, cooldown_seconds, finish, local_checkpoint, provider_slot, refresh, review, run_adapter, run_path, select_providers, set_adviser, update_toolkit, version_text, worker,
 )
 from disclosure import DisclosureError
 from team_runtime import ADVISER_DEFAULTS, Outcome, Provider
@@ -283,6 +283,17 @@ class WorkflowTests(unittest.TestCase):
     def test_help_and_the_registration_hint_name_the_command(self) -> None:
         self.assertTrue(parser().format_usage().startswith("usage: glow-up "))
         self.assertIn("glow-up project add", brief_status(self.store, self.settings_path, self.root))
+
+    def test_version_names_the_release_and_the_installed_commit(self) -> None:
+        runtime = self.root / "runtime"
+        self.assertEqual(version_text(runtime), f"glow-up {VERSION}")
+        atomic_text(runtime / "installation.json", json.dumps({"revision": "0123456789abcdef"}))
+        self.assertEqual(version_text(runtime), f"glow-up {VERSION} (0123456)")
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said), self.assertRaises(SystemExit) as stopped:
+            parser().parse_args(["--version"])
+        self.assertEqual(stopped.exception.code, 0)
+        self.assertTrue(said.getvalue().startswith(f"glow-up {VERSION}"))
 
     def test_completion_instructions_use_the_launcher_of_the_running_installation(self) -> None:
         runtime = self.root / ".local/share/agent-context/tool_privacy.py"

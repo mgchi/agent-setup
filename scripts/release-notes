@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Print the changelog entry for a release tag. Fail when the tag and the runtime version differ."""
+
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("usage: release-notes vX.Y.Z", file=sys.stderr)
+        return 2
+    tag = sys.argv[1]
+    declared = re.search(r'^VERSION = "([^"]+)"$', (ROOT / "runtime/agent_context.py").read_text(), re.MULTILINE)
+    version = declared.group(1) if declared else ""
+    if tag != f"v{version}":
+        print(f"Tag {tag} does not match the runtime version {version}.", file=sys.stderr)
+        return 1
+    entry = re.search(rf"^## {re.escape(version)}(?: [^\n]*)?\n(.*?)(?=^## |\Z)", (ROOT / "CHANGELOG.md").read_text(),
+                      re.MULTILINE | re.DOTALL)
+    notes = entry.group(1).strip() if entry else ""
+    if not notes:
+        print(f"CHANGELOG.md has no entry for {version}.", file=sys.stderr)
+        return 1
+    print(notes)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

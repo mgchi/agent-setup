@@ -5,15 +5,17 @@ import io
 import json
 import re
 import shlex
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 
-from agent_context import parser
+from agent_context import VERSION, parser
 from context_store import Settings
 from operating_config import option_catalog
 
 ROOT = Path(__file__).parent.parent
-PAGES = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "SECURITY.md", ROOT / "CODE_OF_CONDUCT.md",
+PAGES = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "SECURITY.md", ROOT / "CODE_OF_CONDUCT.md", ROOT / "CHANGELOG.md",
          *sorted((ROOT / "docs").glob("*.md")), *sorted((ROOT / "experiments").glob("*.md"))]
 
 
@@ -62,3 +64,17 @@ class DocumentationTests(unittest.TestCase):
                     continue
                 with self.subTest(page=page.name, target=target):
                     self.assertTrue((page.parent / target).exists())
+
+    def release_notes(self, tag: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sys.executable, str(ROOT / "scripts/release-notes"), tag], capture_output=True, text=True, check=False)
+
+    def test_changelog_leads_with_the_version_the_command_prints(self) -> None:
+        first = re.search(r"^## (\S+)", (ROOT / "CHANGELOG.md").read_text(), re.MULTILINE)
+        self.assertEqual(first.group(1) if first else "", VERSION)
+
+    def test_release_notes_come_from_the_changelog_entry_for_the_tag(self) -> None:
+        notes = self.release_notes(f"v{VERSION}")
+        self.assertEqual(notes.returncode, 0, notes.stderr)
+        self.assertIn("- ", notes.stdout)
+        self.assertNotIn("## ", notes.stdout.replace("### ", ""))
+        self.assertNotEqual(self.release_notes("v0.0.0").returncode, 0)

@@ -36,6 +36,7 @@ from instruction_copies import export_instruction_bundle
 import migrate_local
 import turn_handoff
 
+VERSION = "0.2.0"
 SETTINGS_PATH = Path.home() / ".config/agent-context/settings.json"
 SCRIPT = Path(__file__).resolve()
 CONTINUATION = "[context-workflow-checkpoint]"
@@ -143,14 +144,32 @@ class ProjectList(BaseModel):
     projects: list[Project]
 
 
-def update_toolkit(runtime: Path) -> int:
-    """Pull the clone this runtime was installed from, then install it."""
-    manual = 'In your Glow Up clone, run git pull --ff-only, then ./install.'
+def installation(runtime: Path) -> dict[str, JsonValue]:
     try:
         manifest = json.loads((runtime / 'installation.json').read_text())
     except (OSError, ValueError):
-        manifest = {}
-    source = Path(manifest['source']) if isinstance(manifest, dict) and manifest.get('source') else None
+        return {}
+    return manifest if isinstance(manifest, dict) else {}
+
+
+def version_text(runtime: Path) -> str:
+    revision = str(installation(runtime).get('revision') or '')
+    return f'{COMMANDS[0]} {VERSION}' + (f' ({revision[:7]})' if revision else '')
+
+
+class ShowVersion(argparse.Action):
+    # Read the installed commit only when asked: hooks build this parser on every tool call.
+    def __call__(self, parser: argparse.ArgumentParser, namespace: argparse.Namespace,
+                 values: str | list[str] | None, option_string: str | None = None) -> None:
+        print(version_text(SCRIPT.parent))
+        parser.exit()
+
+
+def update_toolkit(runtime: Path) -> int:
+    """Pull the clone this runtime was installed from, then install it."""
+    manual = 'In your Glow Up clone, run git pull --ff-only, then ./install.'
+    manifest = installation(runtime)
+    source = Path(str(manifest['source'])) if manifest.get('source') else None
     if source is None or not (source / 'install').is_file():
         print(f'This installation does not record its clone. {manual}', file=sys.stderr)
         return 1
@@ -1223,6 +1242,7 @@ def setting(pattern: str) -> Callable[[str], str]:
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog=COMMANDS[0], description=__doc__)
     root.add_argument("--settings", type=Path, default=SETTINGS_PATH)
+    root.add_argument("--version", action=ShowVersion, nargs=0, help="Print the release and the installed commit.")
     commands = root.add_subparsers(dest="command", required=True)
     config = commands.add_parser('config').add_subparsers(dest='config_command', required=True)
     show = config.add_parser('show')

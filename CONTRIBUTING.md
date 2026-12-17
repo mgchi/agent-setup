@@ -54,6 +54,7 @@ To keep an installation around for inspection:
 | `runtime/templates/` | Installed instructions and skills |
 | `runtime/test_*.py` | Unit and regression tests |
 | `docs/` | Reference pages |
+| `CHANGELOG.md`, `scripts/release-notes` | Release notes |
 
 ## Changing a default
 
@@ -69,6 +70,21 @@ isolated installation:
 ./install --home /absolute/path/to/test-home
 /absolute/path/to/test-home/.local/bin/glow-up adviser test
 ```
+
+## Releasing
+
+1. Set `VERSION` in `runtime/agent_context.py`.
+2. Add a `## <version> (<date>)` entry at the top of `CHANGELOG.md`. A test
+   fails until its version matches `VERSION`.
+3. Merge, then tag that commit and push the tag:
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+The release workflow publishes a GitHub release with that changelog entry as
+its notes. It refuses a tag that does not match `VERSION`.
 
 ## What makes a change easy to review
 

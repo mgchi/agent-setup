@@ -11,7 +11,7 @@ body:
     id: version
     attributes:
       label: Version or commit
-      description: Run git rev-parse --short HEAD in your Glow Up clone.
+      description: Run glow-up --version and paste the line it prints.
     validations:
       required: true
   - type: input

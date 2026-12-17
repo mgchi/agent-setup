@@ -124,6 +124,7 @@ adviser fails or runs past the wait, the lead finishes without it.
 | `glow-up config show` | Show settings with their defaults and bounds |
 | `glow-up privacy --cwd <repo>` | Check staged files for private context |
 | `glow-up update` | Pull your clone and install it |
+| `glow-up --version` | Print the release and the installed commit |
 
 ## Where things live
 
@@ -170,6 +171,15 @@ options, backups and moving to another computer.
 - [Privacy](docs/privacy.md)
 - [Install and update](docs/install.md)
 - [Optional source refresh](docs/refresh.md)
+- [Changelog](CHANGELOG.md)
+
+## Common questions
+
+- [How do I make Claude Code remember my preferences across sessions?](docs/remember-preferences.md)
+- [How do I get a second opinion from Codex inside Claude Code?](docs/second-opinion.md)
+- [Why does Codex keep asking me to trust this folder?](docs/codex-trust-prompt.md)
+- [What does "Reached maximum number of turns" mean in Conductor?](docs/conductor-turn-limit.md)
+- [How does Glow Up compare with other memory options?](docs/compare.md)
 
 ## Status
 
