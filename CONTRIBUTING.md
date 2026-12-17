@@ -54,7 +54,7 @@ To keep an installation around for inspection:
 | `runtime/refresh_context.py` | Optional source refresh and local cleanup |
 | `runtime/templates/` | Installed instructions and skills |
 | `runtime/test_*.py` | Unit and regression tests |
-| `evals/` | The quality test, its made-up tasks and results |
+| `evals/` | The quality and carry-over tests, their made-up tasks and results |
 | `docs/` | Reference pages |
 | `CHANGELOG.md`, `scripts/release-notes` | Release notes |
 
@@ -126,6 +126,18 @@ sessions on your own Claude account, about $0.75 on `claude-haiku-5-5`, and
 needs macOS. Run it after you change what a session loads: the instruction
 templates, the hooks or context retrieval. Read every answer that did not
 pass before you trust a count, then put the new result in `evals/README.md`.
+
+`evals/carryover.py` tells one session a preference, a decision or a fact,
+then checks that a fresh session follows it. Claude Code's own memory is one
+of its baselines.
+
+```sh
+python3 evals/carryover.py selftest
+python3 evals/carryover.py run --max-total 4
+```
+
+`run` starts 672 paid sessions, about $2 on `claude-haiku-5-5`. Run it after
+you change what a session saves or how saved lines load.
 
 `runtime/evaluate_context.py` is an older opt-in pilot. On six made-up
 decision cases it compares the task alone, facts pasted by hand, facts loaded

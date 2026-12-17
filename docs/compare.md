@@ -26,6 +26,12 @@ Checked on 2026-12-16. Sources are at the end.
   thought to save. A small store is easier to read and correct.
 - **Who can read it.** Built-in memory belongs to one client. Glow Up,
   claude-mem and Basic Memory serve several clients from one place.
+- **What decides a save.** Claude Code's memory lets the model judge what to
+  keep. Glow Up saves a line you wrote when it carries a standing word or
+  states a decision. In Glow Up's [carry-over test](../evals/README.md),
+  Claude Code's memory saved nothing for four of five reply-format
+  preferences, and Glow Up left standing lines unsaved when they had no
+  standing word.
 - **What runs.** The built-in options need nothing extra. Glow Up installs
   hooks and a command. Nothing stays running between sessions, apart from a
   daily cleanup job on macOS. claude-mem runs a local worker with a web page,
@@ -55,9 +61,10 @@ section to the global instruction files.
 
 - The rows for other projects come from their READMEs and official
   documentation on the date above. We did not install or measure them.
-- Nothing here ranks answer quality. No test on this page compares these
-  tools on the same tasks. Glow Up's own [quality test](../evals/README.md)
-  compares it with plain Claude Code and with hand-written files only.
+- Nothing here ranks answer quality. No test compares all of these tools on
+  the same tasks. Glow Up's own [tests](../evals/README.md) compare it with
+  plain Claude Code, with hand-written files and with Claude Code's built-in
+  memory only.
 - The projects solve different problems, so a row can make one look thin
   where it chose to do less.
 - Glow Up is newer and has far fewer users than every other row.

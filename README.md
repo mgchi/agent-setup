@@ -10,6 +10,11 @@ computer. Each session loads the part that fits the task. When you state a
 preference or settle a decision, the agent saves it for next time. Claude and
 Codex can also review a draft answer as independent advisers.
 
+![One session is told to start every commit message with a prefix. A new session commits with that prefix.](docs/demo.svg)
+
+The replies come from one trial of the [carry-over test](evals/README.md),
+cut where marked.
+
 ## What you get
 
 - **Context that carries over.** Personal preferences apply in every project.
@@ -39,6 +44,15 @@ rules file 39 and Glow Up 51. A rules file with every project note pasted in
 also passed 51, so with a small set of notes Glow Up matches a file you keep
 by hand. Its part is keeping that information current and loading it in both
 clients. The page has the method, the limits and the command to rerun it.
+
+The [carry-over test](evals/README.md#carry-over-test) tells one session a
+preference, a decision or a fact, then gives a fresh session a task where it
+matters: 24 statements, three trials each, on the same model. Claude Code with
+its own memory followed 42 of 72. With Glow Up installed as well it followed
+61, and Glow Up with that memory off followed 53. Two limits: Glow Up leaves a
+standing line unsaved when it has no standing word, and on three statements
+installing it did worse than Claude Code alone. On the six statements worded
+after its save rules were final, the counts were 10, 13 and 9 of 18.
 
 ## Quick start
 
@@ -208,8 +222,9 @@ macOS and Linux, and Windows is unsupported.
 
 ## Roadmap
 
-- Measure what the quality test leaves out: a preference saved in one session
-  and followed in the next, Codex sessions, and a larger set of notes.
+- Save the standing lines the carry-over test shows Glow Up leaves unsaved:
+  ones with no standing word and ones asked as a question.
+- Measure what the tests leave out: Codex sessions and a larger set of notes.
 - Linux: schedule the daily cleanup and run the quality test there.
 - A clearer view of saved context and adviser results.
 - More clients.

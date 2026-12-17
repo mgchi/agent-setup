@@ -7,11 +7,18 @@ Each release lists what changed for someone who uses Glow Up. `glow-up --version
 ### Fixed
 
 - A session can now save what you tell it. When your prompt states a standing preference or a decision, the session is handed the file to fill in, and a refused save names the field or the rule to fix. Until now no session was shown that format.
+- A later session gets your saved preferences and facts first, as your own lines. They used to arrive under a note that called them untrusted background, and sessions often ignored them. A saved line still never grants permission for an action.
+- "Remember that the staging database is read-only" saves a fact for its project. It used to be refused.
+- A standing word may sit anywhere in your line, as in "For branch names, always use the mg/ prefix." The session is offered the entry for the project and skips a line that is about one task.
+- A decision may name the team or sit in the middle of a line, as in "Note for the record: the team decided releases go out on Thursdays."
+- A saved decision loads when your request uses another form of its word, such as "release" for "releases".
+- `glow-up finish` on a run that saved nothing says so in one line.
 - An install made with `./install --home` accepts its own save command. The privacy guard used to refuse it.
 
 ### Added
 
-- A carry-over test under `evals/` tells one session a preference, a decision or a fact, then checks that a fresh session follows it. `evals/README.md` has the method and the latest result.
+- A carry-over test under `evals/` tells one session a preference, a decision or a fact, then checks that a fresh session follows it, with Claude Code's own memory as a baseline. `evals/README.md` has the method, the latest result and where Glow Up did worse.
+- The README shows one trial of that test as an animation.
 
 ## 0.3.0 (2026-12-16)
 

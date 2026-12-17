@@ -30,6 +30,10 @@ you need.
 - **A disclosure guard.** Hooks refuse tool calls that would carry your
   private context somewhere else. The guard is best effort.
 
+In the [carry-over test](../evals/README.md), a later session followed 42 of
+72 statements with Claude Code's memory alone and 61 with Glow Up installed
+as well. The page also lists the statements where Glow Up did worse.
+
 ## Set it up
 
 You need Git, [uv](https://docs.astral.sh/uv/getting-started/installation/)

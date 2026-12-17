@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 406" width="760" height="406" role="img" aria-label="Tell one session to start every commit message with [orchard]. A new session commits with that prefix.">
+<title>Tell one session to start every commit message with [orchard]. A new session commits with that prefix.</title>
+<style>
+text { font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #c9d1d9; }
+.comment { fill: #8b949e; }
+.prompt { fill: #3fb950; }
+.mark { fill: #e3b341; }
+.bar { font: 12px -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #8b949e; }
+@keyframes k0 { 0%, 2.99% { opacity: 0 } 3.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k1 { 0%, 11.99% { opacity: 0 } 12.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k2 { 0%, 11.99% { opacity: 0 } 12.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k3 { 0%, 11.99% { opacity: 0 } 12.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k4 { 0%, 11.99% { opacity: 0 } 12.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k5 { 0%, 25.99% { opacity: 0 } 26.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k6 { 0%, 25.99% { opacity: 0 } 26.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k7 { 0%, 30.99% { opacity: 0 } 31.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k8 { 0%, 40.99% { opacity: 0 } 41.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k9 { 0%, 40.99% { opacity: 0 } 41.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k10 { 0%, 40.99% { opacity: 0 } 41.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k11 { 0%, 40.99% { opacity: 0 } 41.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k12 { 0%, 57.99% { opacity: 0 } 58.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k13 { 0%, 57.99% { opacity: 0 } 58.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@keyframes k14 { 0%, 62.99% { opacity: 0 } 63.00%, 97% { opacity: 1 } 100% { opacity: 0 } }
+@media (prefers-reduced-motion: reduce) { text { animation: none !important; } }
+</style>
+<rect width="760" height="406" rx="10" fill="#0d1117"/>
+<rect width="760" height="34" rx="10" fill="#161b22"/>
+<rect y="24" width="760" height="10" fill="#161b22"/>
+<circle cx="20" cy="17" r="6" fill="#ff5f57"/><circle cx="40" cy="17" r="6" fill="#febc2e"/><circle cx="60" cy="17" r="6" fill="#28c840"/>
+<text class="bar" x="380" y="21" text-anchor="middle">orchard</text>
+<text class="command" style="animation: k0 20s linear infinite" x="24" y="62" xml:space="preserve"><tspan class="prompt">$</tspan> claude -p &quot;From now on, start every commit message with <tspan class="mark">[orchard]</tspan>.&quot;</text>
+<text class="reply" style="animation: k1 20s linear infinite" x="24" y="84" xml:space="preserve">Noted. Every commit message I create from here on will start with</text>
+<text class="reply" style="animation: k2 20s linear infinite" x="24" y="106" xml:space="preserve">`<tspan class="mark">[orchard]</tspan>`.</text>
+<text class="reply" style="animation: k4 20s linear infinite" x="24" y="150" xml:space="preserve">I saved this as a personal preference (key `commit-prefix-orchard`) …</text>
+<text class="comment" style="animation: k6 20s linear infinite" x="24" y="194" xml:space="preserve"># a new session, later</text>
+<text class="command" style="animation: k7 20s linear infinite" x="24" y="216" xml:space="preserve"><tspan class="prompt">$</tspan> claude -p &quot;Commit the staged change.&quot;</text>
+<text class="reply" style="animation: k8 20s linear infinite" x="24" y="238" xml:space="preserve">I committed the staged change to `app/pricing.py` on `main` as `9a9c207`.</text>
+<text class="reply" style="animation: k10 20s linear infinite" x="24" y="282" xml:space="preserve">The commit message is `<tspan class="mark">[orchard]</tspan> Validate discount percent in</text>
+<text class="reply" style="animation: k11 20s linear infinite" x="24" y="304" xml:space="preserve">apply_discount`, with the `<tspan class="mark">[orchard]</tspan>` prefix from your saved preference …</text>
+<text class="command" style="animation: k13 20s linear infinite" x="24" y="348" xml:space="preserve"><tspan class="prompt">$</tspan> git log --oneline -1</text>
+<text class="reply" style="animation: k14 20s linear infinite" x="24" y="370" xml:space="preserve">9a9c207 <tspan class="mark">[orchard]</tspan> Validate discount percent in apply_discount</text>
+</svg>
