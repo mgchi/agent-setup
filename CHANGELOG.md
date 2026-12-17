@@ -2,6 +2,26 @@
 
 Each release lists what changed for someone who uses Glow Up. `glow-up --version` prints the release you have installed.
 
+## 0.3.2 (2026-12-17)
+
+### Changed
+
+- A session can keep a line that has no standing word, such as "Any shell scripts we write go in the tools/ folder." It is saved for the project you said it in, as you wrote it. A folder that is not a registered project keeps only a line that says it is standing or decided.
+- In a memory entry, `scope` and `text` can be left out. The entry then belongs to the session's project and holds your line as written.
+- A line that says it is standing or decided can be saved as a preference or as a decision.
+- Each turn's receipt tells the session that a preference, rule, convention or fact for later sessions is worth keeping.
+
+### Added
+
+- `glow-up memory list` prints every saved entry with its scope, key, text and the line it came from. `glow-up forget --scope <scope> --key <key>` removes one.
+- The carry-over test counts anything a second session saves from its own task, runs four one-task requests that have no standing word, and fails its self-test when a file the installer writes already holds a test statement.
+
+### Fixed
+
+- A turn that stops more than once, for example while a background job runs, can still save an entry. The first stop used to close the run for good.
+- A refused checkpoint prints the rule it broke in more cases.
+- A refused `git commit` or `git push` names the command form the guard can check. What the guard blocks is unchanged.
+
 ## 0.3.1 (2026-12-16)
 
 ### Fixed

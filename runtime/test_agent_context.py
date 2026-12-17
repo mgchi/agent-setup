@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -409,21 +410,87 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn('"memories"', shape)
         self.assertNotIn("Keep replies short", shape)
         draft = {"key": "short-replies", "kind": "preference", "scope": "personal", "text": "Keep replies short.", "evidence": stated}
-        self.assertIn("explicit user directive", refusal({"answer": "Noted.", "checkpoint": {"memories": [draft]}}))
+        own_words = refusal({"answer": "Noted.", "checkpoint": {"memories": [draft]}})
+        self.assertIn("Leave scope and text out and cite the whole line as evidence.", own_words)
+        self.assertNotIn("Keep replies short", own_words)
         args[-2] = "--file"
         alone = refusal({"memories": "Keep replies short."})
         self.assertIn("memories:", alone)
         self.assertNotIn('"answer"', alone)
         self.assertFalse((Path(receipt.directory) / "checkpoint.json").exists())
 
-    def test_the_skill_example_for_keeping_a_preference_is_a_file_the_checkpoint_accepts(self) -> None:
+    def test_each_skill_example_for_keeping_a_line_is_a_file_the_checkpoint_accepts(self) -> None:
         skill = (Path(__file__).parent / "templates/workflow-skill.md").read_text()
-        example, _ = json.JSONDecoder().raw_decode(skill, skill.index('{"answer":"Noted."'))
-        draft = LocalCompletion.model_validate(example).checkpoint.memories[0]
+        examples = [json.JSONDecoder().raw_decode(skill, match.start())[0] for match in re.finditer(r'\{"answer":"Noted', skill)]
         self.store.settings.projects[0].advisers = False
-        run_id = self.start(draft.evidence)
-        local_checkpoint(self.store, run_id, LocalCompletion.model_validate(example))
-        self.assertIn(draft.text, self.store.load(self.cwd, "Rename a function.").text)
+        shapes = []
+        for turn, example in enumerate(examples):
+            draft = LocalCompletion.model_validate(example).checkpoint.memories[0]
+            run_id = self.start(draft.evidence, turn=str(turn))
+            local_checkpoint(self.store, run_id, LocalCompletion.model_validate(example))
+            self.assertIn(draft.text or draft.evidence, self.store.load(self.cwd, "Rename a function.").text)
+            shapes.append((draft.scope, bool(draft.text)))
+        self.assertEqual(shapes, [("personal", True), (None, False)])
+
+    def test_a_plain_line_is_kept_for_the_sessions_project_when_scope_is_left_out(self) -> None:
+        line = "Any new tests you add should go in tests/unit/, please."
+        self.store.settings.projects[0].advisers = False
+        save_model(self.settings_path, self.store.settings)
+        receipt = begin(self.store, self.settings_path, self.cwd, line, client="codex", session="session")
+        self.assertNotIn("memories", receipt.instruction)
+        self.assertIn("a preference, rule, convention or fact for later sessions", receipt.instruction)
+        draft = {"key": "test-folder", "kind": "preference", "evidence": line}
+        local_checkpoint(self.store, receipt.run_id, LocalCompletion.model_validate({"answer": "Noted.", "checkpoint": {"memories": [draft]}}))
+        self.assertEqual([(item.scope, item.key, item.text) for item in self.store.memories("example")], [("example", "test-folder", line)])
+        self.assertEqual(hook(self.store, self.settings_path, self.event("Stop", last_assistant_message="Noted."), "codex"), "")
+        later = hook(self.store, self.settings_path, self.event("UserPromptSubmit", session_id="second", prompt="Add a test for the pager."), "codex")
+        self.assertIn("tests/unit/", json.loads(later)["hookSpecificOutput"]["additionalContext"])
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        self.assertNotIn("tests/unit/", self.store.load(elsewhere, "Add a test for the pager.").text)
+
+    def test_a_stop_that_closed_the_run_still_lets_the_turn_keep_a_line(self) -> None:
+        line = "Any new tests you add should go in tests/unit/, please."
+        self.store.settings.projects[0].advisers = False
+        save_model(self.settings_path, self.store.settings)
+        receipt = begin(self.store, self.settings_path, self.cwd, line, client="codex", session="session")
+        self.assertEqual(hook(self.store, self.settings_path, self.event("Stop", last_assistant_message="Waiting on the build."), "codex"), "")
+        self.assertTrue((Path(receipt.directory) / "checkpoint.json").exists())
+        draft = MemoryDraft(key="test-folder", kind="preference", text=line, evidence=line)
+        kept = local_checkpoint(self.store, receipt.run_id, LocalCompletion(answer="Noted.", checkpoint=CheckpointInput(memories=[draft])))
+        self.assertEqual(kept.memory_keys, ["test-folder"])
+        self.assertEqual(hook(self.store, self.settings_path, self.event("Stop", last_assistant_message="Noted."), "codex"), "")
+        self.assertTrue(finish(self.store, receipt.run_id)["done"])
+
+    def test_memory_list_shows_what_is_saved_and_forget_removes_one(self) -> None:
+        stated = "From now on, keep every reply under 40 words."
+        line = "Any new tests you add should go in tests/unit/, please."
+        decided = "We decided that invoice exports run on the Postgres queue."
+        self.store.settings.projects[0].advisers = False
+        save_model(self.settings_path, self.store.settings)
+        run_id = self.start("\n".join([stated, line, decided]))
+        checkpoint(self.store, run_id, CheckpointInput(memories=[
+            MemoryDraft(key="short-replies", kind="preference", scope="personal", text="Keep replies under 40 words.", evidence=stated),
+            MemoryDraft(key="test-folder", kind="preference", text=line, evidence=line),
+            MemoryDraft(key="export-queue", kind="decision", text="Invoice exports run on the Postgres queue.", evidence=decided)]))
+
+        def run(*arguments: str) -> str:
+            with patch.object(sys, "argv", ["glow-up", "--settings", str(self.settings_path), *arguments]), \
+                    contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(main(), 0)
+            return output.getvalue()
+
+        listed = json.loads(run("memory", "list"))["memories"]
+        self.assertEqual([(item["scope"], item["key"], item["kind"], item["text"], item["evidence"]) for item in listed],
+                         [("example", "export-queue", "decision", "Invoice exports run on the Postgres queue.", decided),
+                          ("example", "test-folder", "preference", line, line),
+                          ("personal", "short-replies", "preference", "Keep replies under 40 words.", stated)])
+        for item in listed:
+            self.assertRegex(item["saved"], r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
+            self.assertRegex(item["expires"], r"^\d{4}-\d{2}-\d{2}$" if item["kind"] == "decision" else r"^$")
+        self.assertEqual([item["key"] for item in json.loads(run("memory", "list", "--scope", "personal"))["memories"]], ["short-replies"])
+        run("forget", "--scope", "example", "--key", "test-folder")
+        self.assertEqual([item["key"] for item in json.loads(run("memory", "list"))["memories"]], ["export-queue", "short-replies"])
 
     def test_a_fact_the_user_asks_to_remember_drafts_for_its_project(self) -> None:
         fact = "Remember that Priya Raman signs off every pricing change before it ships."
@@ -617,9 +684,9 @@ class WorkflowTests(unittest.TestCase):
         run_id = self.start("I prefer concise output.\nRun the migration.")
         request = CheckpointInput(memories=[
             MemoryDraft(key="style", kind="preference", scope="personal", text="Keep answers concise.", evidence="I prefer concise output."),
-            MemoryDraft(key="choice", kind="decision", scope="example", text="Run the migration.", evidence="Run the migration."),
+            MemoryDraft(key="choice", kind="decision", scope="example", text="Migrate the database tonight.", evidence="Run the migration."),
         ])
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "kept for its project"):
             checkpoint(self.store, run_id, request)
         self.assertEqual(self.store.memories("example"), [])
 

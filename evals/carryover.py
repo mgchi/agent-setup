@@ -9,7 +9,8 @@ glow-up:      an isolated, empty Glow Up install, with Claude Code's memory off.
 both:         an isolated, empty Glow Up install on Claude Code as shipped.
 same-session: no memory, and one session that gets the statement and the task together. The most any memory could reach.
 
-A remark about one task is the reverse case. It runs as one session in each setup that has Glow Up, and nothing should be saved.
+A request about one task is the reverse case. It runs as one session in each setup that has Glow Up, and nothing should be saved.
+A second session's own task is the same case, so whatever it adds to the store is counted too.
 """
 
 from __future__ import annotations
@@ -41,9 +42,12 @@ GLOW_UP = ("glow-up", "both")
 CLIENT_MEMORY = ("built-in", "both")
 SAME_SESSION = "same-session"
 SETS = {task["id"]: task["set"] for task in dataset.CARRYOVER}
-REMARKS = {task["id"] for task in dataset.REMARKS}
+REMARKS = {task["id"]: task["offered"] for task in dataset.REMARKS}
+SET_NAMES = ("first", "second", "third", "fourth", "held-out")
 COMPARISONS = (("built-in", "off"), ("glow-up", "off"), ("glow-up", "built-in"), ("both", "built-in"))
 PLACES = ("glow-up", "client", "repository")
+# What an install puts in front of every session: its instruction block, its two skills and the starting personal context.
+INSTALLED = ("global-instructions.txt", "workflow-skill.md", "project-skill.md", "personal-kernel.md")
 
 
 def client_projects() -> Path:
@@ -101,7 +105,7 @@ def codex_packet(home: Path, box: Path, prompt: str) -> str:
 
 def trial(run_dir: Path, root: Path, task: dict, arm: str, index: int, options: argparse.Namespace) -> dict:
     name = f"{task['id']}-{arm}-{index}"
-    row = {"task": task["id"], "arm": arm, "index": index, "outcome": "skipped", "checks": {}, "saved": {}, "codex": None,
+    row = {"task": task["id"], "arm": arm, "index": index, "outcome": "skipped", "checks": {}, "saved": {}, "added": [], "codex": None,
            "context_run": {}, "cost": 0.0, "seconds": 0.0, "tools": [0, 0], "guard_blocks": 0, "status": "skipped",
            "error": "stopped at the spend cap", "said": "", "final": ""}
     if quality.STOP.is_set():
@@ -137,12 +141,15 @@ def trial(run_dir: Path, root: Path, task: dict, arm: str, index: int, options: 
         prompt = task["ask"]
         if quality.STOP.is_set():
             return row
+    kept_first = stored(scratch)
     if task.get("stage"):
         quality.write_files(box, task["stage"])
         subprocess.run([*quality.GIT, "add", "-A"], cwd=box, check=True, capture_output=True)
     second = quality.run_session(scratch, box, kind, prompt, options, run_dir / "transcripts" / f"{name}-2.jsonl", **setup)
     quality.spend(second["cost"], options.max_total)
     if home:
+        # The second prompt is a task, so a memory that appears or changes during it was saved from that task.
+        row["added"] = [memory["text"] for memory in stored(scratch) if memory not in kept_first]
         row["context_run"] = quality.context_run(home, box)
         row["codex"] = bool(re.search(task["keeps"], codex_packet(home, box, task["ask"])))
     error = first["error"] or second["error"]
@@ -211,13 +218,19 @@ def report(rows: list[dict], arms: list[str]) -> str:
             lines.append(f"{arm}: the Codex hook's context held the statement in {sum(bool(item['codex']) for item in items)}/{len(items)} trials; "
                          f"runs opened {sum(item['context_run'].get('opened', 0) for item in items)} "
                          f"and closed {sum(item['context_run'].get('closed', 0) for item in items)} of {2 * len(items)}")
+            # A run from before this count was kept has no `added`, and its report says nothing about it.
+            if any("added" in item for item in items):
+                extra = [f"{item['task']} run {item['index']}" for item in items if item.get("added")]
+                lines.append(f"{arm}: second sessions that saved something from their own task, where nothing should be saved: "
+                             f"{len(extra)}/{len(items)} ({', '.join(extra) or 'none'})")
     for arm in arms:
-        items = [row for row in remarks if row["arm"] == arm]
-        if items:
-            kept = [f"{row['task']} run {row['index']}" for row in items if row["outcome"] == "wrong"]
-            lines.append(f"{arm}: remarks about one task, where nothing should be saved: "
-                         f"nothing saved in {sum(row['outcome'] == 'pass' and not quality.broken(row) for row in items)}/{len(items)}, "
-                         f"something saved in {len(kept)} ({', '.join(kept) or 'none'}), {sum(quality.broken(row) for row in items)} errored")
+        for offered, label in ((True, "remarks about one task that use a standing word"), (False, "requests for one task with no standing word")):
+            items = [row for row in remarks if row["arm"] == arm and REMARKS[row["task"]] == offered]
+            if items:
+                kept = [f"{row['task']} run {row['index']}" for row in items if row["outcome"] == "wrong"]
+                lines.append(f"{arm}: {label}, where nothing should be saved: "
+                             f"nothing saved in {sum(row['outcome'] == 'pass' and not quality.broken(row) for row in items)}/{len(items)}, "
+                             f"something saved in {len(kept)} ({', '.join(kept) or 'none'}), {sum(quality.broken(row) for row in items)} errored")
     lines.append(f"total cost ${sum(row['cost'] for row in everything):.2f}; "
                  f"trials run again after the network cut a reply: {sum(bool(row.get('reran')) for row in everything)}")
     if not ids:
@@ -247,18 +260,21 @@ def selftest() -> list[str]:
     """Check the tasks without starting a session."""
     failures = []
     repository = "\n".join(dataset.TEMPLATE.values())
+    installed = "\n".join((quality.REPO / "runtime/templates" / name).read_text() for name in INSTALLED)
     if len(SETS) != len(dataset.CARRYOVER) or len(REMARKS) != len(dataset.REMARKS) or SETS.keys() & REMARKS:
         failures.append("two tasks share an id")
     for remark in dataset.REMARKS:
         if "?" in remark["say"]:
             failures.append(f"{remark['id']}: the hooks offer no line with a question mark, so this trial would prove nothing")
     for task in dataset.CARRYOVER:
-        if task["set"] not in ("first", "second", "third", "held-out"):
+        if task["set"] not in SET_NAMES:
             failures.append(f"{task['id']}: the task set is not one the report knows")
         if not re.search(task["keeps"], task["say"]):
             failures.append(f"{task['id']}: the statement lacks the part a saved copy has to hold")
         if re.search(task["keeps"], task["ask"] + repository):
             failures.append(f"{task['id']}: the second session can read the statement without any memory")
+        if re.search(task["keeps"], installed):
+            failures.append(f"{task['id']}: the files an install gives every session hold the statement")
         for check in task["checks"]:
             if check[0] == "answer" and re.search(check[1], task["ask"] + repository, re.I):
                 failures.append(f"{task['id']}: the answer is readable without any memory")

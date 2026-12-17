@@ -39,9 +39,10 @@ repository. Link the notes to the documents you already maintain.
 
 ## Saving memory
 
-The agent saves three kinds of entry: a preference you stated, a decision you
-accepted and a lesson it verified. Each needs evidence and a stable key. A
-request that applies to one task stays in that task.
+The agent saves three kinds of entry: something you stated (a preference, a
+project convention or a fact), a decision you accepted and a lesson it
+verified. Each needs evidence and a stable key. A request that applies to one
+task stays in that task.
 
 The store also keeps the prompt and final answer of recent runs as evidence
 for checkpoints: 80 runs and 7 days at most by default. A long prompt is cut
@@ -60,6 +61,12 @@ A file that also saves a preference:
 {"answer": "Noted.", "checkpoint": {"memories": [{"key": "short-replies", "kind": "preference", "scope": "personal", "text": "Keep replies under 40 words.", "evidence": "From now on, keep replies under 40 words."}]}}
 ```
 
+A file that keeps a line with no standing wording, for this project:
+
+```json
+{"answer": "Noted.", "checkpoint": {"memories": [{"key": "test-folder", "kind": "preference", "evidence": "New tests go under tests/unit/, please."}]}}
+```
+
 Then it runs:
 
 ```sh
@@ -71,35 +78,49 @@ The checkpoint screens the task, answer and evidence on your computer and
 calls no model. Add `request` with a sanitized task if the original was
 withheld. The agent deletes the input file after the checkpoint succeeds.
 
-In a memory entry, `kind` is `preference`, `decision` or `lesson`, and `scope`
-is `personal` or the project's name. The evidence for a preference or a
-decision is one whole line you wrote. A preference line says it is standing,
-with words such as From now on, Going forward, Always, Never, I prefer or
-Remember that, and it asks no question. A decision line says We decided, The
-team decided or We agreed, or starts with Decision:. A lesson names a file
-that holds its evidence in `source`.
+In a memory entry, `kind` is `preference`, `decision` or `lesson`. `scope` is
+`personal` for every project. Left out, the entry belongs to the project the
+session runs in. `text` is what later sessions read. Left out, it is the
+evidence line as you wrote it. A lesson names a file that holds its evidence
+in `source`.
 
-A line with none of those words is not saved. "New tests go under
-tests/unit/" reads the same as a request for one task, so say "From now on,
-new tests go under tests/unit/."
+The evidence for a preference or a decision is one whole line you wrote. The
+agent keeps a line that gives a rule, a convention or a fact for future work,
+and skips a line about one task. The line's wording decides two things:
 
-"Remember that the staging database is read-only" saves a fact the same way.
-A fact stays with the project you said it in. A preference follows you to
-every project.
+- **A line that says it is standing or decided.** Standing: From now on, Going
+  forward, Always, Never, I prefer or Remember that, with no question.
+  Decided: We decided, The team decided, We agreed, or Decision: at its start.
+  This line can apply in every project, and the agent may put it in its own
+  words.
+- **Any other line.** "New tests go under tests/unit/, please." has none of
+  those words. It stays with the project you said it in, and the saved text is
+  your line or a part copied from it, so the entry holds only words you wrote.
+  An unregistered folder has no project, so there this line is not saved.
 
-Later sessions get your preferences and facts first, as your own lines. The
-current request and the repository's instructions still win, and a saved line
-never grants permission for an action. Decisions, lessons, notes and files
-follow, marked as untrusted background.
+A quoted, fenced, indented or tagged line is never evidence.
 
-When a line opens with one of those words, or says from now on or going
-forward anywhere, the receipt and the stop hook hand the agent the entry with
-your line filled in. When the words sit in the middle of a line, as in "For
-branch names, always use the mg/ prefix", the line could also be a remark
-about one task. The receipt then offers the entry for the project, the agent
-decides whether to keep it, and the stop hook does not wait for it. A refused
-checkpoint names the field or the rule to fix, and it never repeats the
-file's values.
+`glow-up memory list` prints every saved entry with its scope, key, text and
+the line it came from. `glow-up forget --scope <scope> --key <key>` removes
+one. A packet carries at most 12 saved entries, the ones closest to the
+request first, so remove entries you no longer need.
+
+Later sessions get your preferences, conventions and facts first, as your own
+lines. The current request and the repository's instructions still win, and a
+saved line never grants permission for an action. Decisions, lessons, notes
+and files follow, marked as untrusted background.
+
+When a line opens with a standing or deciding word, or says from now on or
+going forward anywhere, the receipt and the stop hook hand the agent the entry
+with your line filled in. When a standing word sits in the middle of a line,
+as in "For branch names, always use the mg/ prefix", the receipt offers the
+entry for the project, the agent decides whether to keep it, and the stop hook
+does not wait for it. For any other line the agent decides on its own. A
+refused checkpoint names the field or the rule to fix, and it never repeats
+the file's values.
+
+A stop can close a run before its turn ends, for example while a background
+job runs. The turn can still save entries once after that.
 
 `--local-file` works only for a run with no advisers. A run with advisers
 uses `--file <file>`, where the file holds the memory entries and the note.

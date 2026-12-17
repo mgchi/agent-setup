@@ -21,9 +21,9 @@ cut where marked.
   Each project keeps its own notes, and its Git worktrees share them.
 - **A second opinion.** Claude and Codex can assess a task and review a draft
   answer. Your main agent still makes every edit and the final call.
-- **Memory that stays small.** The agent saves stated preferences, accepted
-  decisions and verified lessons, each with its evidence. Retention and storage
-  are capped.
+- **Memory that stays small.** The agent saves what you state for later,
+  accepted decisions and verified lessons, each with its evidence. `glow-up
+  memory list` shows every entry, and retention and storage are capped.
 - **A disclosure guard.** Hooks check tool calls for text from your private
   context, and one command checks staged commits.
 - **A careful installer.** It keeps your existing settings and backs up the
@@ -140,6 +140,8 @@ adviser fails or runs past the wait, the lead finishes without it.
 | `glow-up project list` | List registered projects |
 | `glow-up status --brief` | Say whether this project's hooks have run |
 | `glow-up status` | Report sources, saved memory and warnings |
+| `glow-up memory list` | Show every saved entry |
+| `glow-up forget --scope <scope> --key <key>` | Remove one saved entry |
 | `glow-up adviser list` | Show adviser models, effort and client versions |
 | `glow-up adviser test` | Make one small real call per adviser |
 | `glow-up config show` | Show settings with their defaults and bounds |

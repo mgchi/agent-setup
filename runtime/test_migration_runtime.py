@@ -288,6 +288,60 @@ class MigrationRuntimeTests(unittest.TestCase):
         self.assertEqual([(item.key, item.text) for item in retained], [(memory.key, memory.text)])
         self.assertEqual(checkpoint(self.store, run_id, request), first)
 
+    def test_a_checkpoint_that_kept_nothing_gives_way_once_to_one_that_keeps_memory(self) -> None:
+        evidence = "I decided to use the compact format."
+        run_id = self.start(evidence)
+        closed = checkpoint(self.store, run_id, CheckpointInput(note="Closed at the first stop."))
+        self.assertEqual(checkpoint(self.store, run_id, CheckpointInput(note="Closed at the first stop.")), closed)
+        with self.assertRaisesRegex(ValueError, "different checkpoint"):
+            checkpoint(self.store, run_id, CheckpointInput(note="Another note."))
+        memory = MemoryDraft(key="format", kind="decision", scope="example", text="Use the compact format.", evidence=evidence)
+        request = CheckpointInput(memories=[memory])
+        kept = checkpoint(self.store, run_id, request)
+        self.assertEqual(kept.memory_keys, ["format"])
+        self.assertEqual(checkpoint(self.store, run_id, request), kept)
+        for later in (CheckpointInput(), CheckpointInput(memories=[memory.model_copy(update={"text": "Use the compact format everywhere."})])):
+            with self.assertRaisesRegex(ValueError, "different checkpoint"):
+                checkpoint(self.store, run_id, later)
+        self.assertEqual([(item.key, item.text) for item in self.store.memories("example")], [("format", "Use the compact format.")])
+        self.assertTrue(finish(self.store, run_id)["done"])
+
+    def test_an_interrupted_replacement_resumes_with_the_same_request_only(self) -> None:
+        evidence = "I decided to use the compact format."
+        other = "I decided to use the expanded format."
+        run_id = self.start(evidence + "\n" + other)
+        checkpoint(self.store, run_id, CheckpointInput())
+        request = CheckpointInput(memories=[MemoryDraft(
+            key="format", kind="decision", scope="example", text="Use the compact format.", evidence=evidence)])
+        changed = CheckpointInput(memories=[MemoryDraft(
+            key="format", kind="decision", scope="example", text="Use the expanded format.", evidence=other)])
+        with patch.object(self.store, "remember_many", side_effect=OSError("Synthetic store failure")):
+            with self.assertRaisesRegex(OSError, "store failure"):
+                checkpoint(self.store, run_id, request)
+        self.assertEqual(self.store.memories("example"), [])
+        with self.assertRaisesRegex(ValueError, "checkpoint request"):
+            checkpoint(self.store, run_id, changed)
+        self.assertEqual(checkpoint(self.store, run_id, request).memory_keys, ["format"])
+        self.assertEqual([(item.key, item.text) for item in self.store.memories("example")], [("format", "Use the compact format.")])
+        self.assertTrue(finish(self.store, run_id)["done"])
+
+    def test_a_refused_checkpoint_names_its_rule_on_the_command_line(self) -> None:
+        run_id = self.start()
+        checkpoint(self.store, run_id, CheckpointInput(note="First."))
+        request = self.root / "request.json"
+        request.write_text(CheckpointInput(note="Second.").model_dump_json())
+        code, _, errors = self.cli("checkpoint", "--run", run_id, "--file", str(request))
+        self.assertEqual(code, 1)
+        self.assertIn("already has a different checkpoint", errors)
+        self.source.write_text(self.selected_text + "A later source change.\n")
+        code, _, errors = self.cli("checkpoint", "--run", self.start("Review another change."), "--none")
+        self.assertEqual((code, errors), (0, ""))
+        stale = self.start("Review a third change.")
+        self.source.write_text(self.selected_text + "A second source change.\n")
+        code, _, errors = self.cli("checkpoint", "--run", stale, "--none")
+        self.assertEqual(code, 1)
+        self.assertIn("refresh and read the current packet", errors)
+
     def test_failed_final_checkpoint_write_only_allows_identical_retry(self) -> None:
         evidence = "I decided to use the compact format."
         changed_evidence = "I decided to use the expanded format."

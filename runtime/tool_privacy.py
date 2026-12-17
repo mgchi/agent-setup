@@ -26,11 +26,16 @@ SHELL_OPERATORS = re.compile(r"[\n\r;|&<>`]|\$[({]")
 PATCH_PATH = re.compile(r"^\*\*\* (?:Add|Update|Delete|Move to) File: (.+)$|^\*\*\* Move to: (.+)$", re.MULTILINE)
 
 
+# The form of a commit or push whose repository the guard can find. It still checks what is staged there.
+GIT_FORM = ' To commit or push, run git alone as one command: git -C <repository> commit -F <message file>.'
+
+
 def denial(category: str) -> str:
     safe = re.sub(r'[^a-z0-9-]', '-', category.lower())[:64]
+    hint = GIT_FORM if safe in {'ambiguous-git-directory', 'ambiguous-git-command'} else ''
     return json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse',
         'permissionDecision': 'deny',
-        'permissionDecisionReason': f'Local disclosure guard blocked this operation ({safe}).'}})
+        'permissionDecisionReason': f'Local disclosure guard blocked this operation ({safe}).{hint}'}})
 
 
 # The command's name, then the earlier name that hooks and folders keep.

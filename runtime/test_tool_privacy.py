@@ -376,6 +376,26 @@ class ToolPrivacyTests(unittest.TestCase):
                     staged_commands(self.index, self.repo, [command])
                 scan.assert_not_called()
 
+    def test_a_refused_commit_names_the_form_the_guard_can_check(self) -> None:
+        self.git("init", "-q")
+        (self.repo / "public.txt").write_text("Public text.\n")
+        self.git("add", "public.txt")
+        message = self.root / "message.txt"
+        message.write_text("fix: round half up\n")
+        hint = "git -C <repository> commit -F <message file>"
+        for usual in ("git commit -m \"$(cat <<'EOF'\nfix: round half up\nEOF\n)\"", "cd repo && git commit -m Public", "env git push"):
+            with self.subTest(command=usual):
+                refused = guard(self.index, self.repo, "Bash", {"command": usual})
+                self.assertIn("ambiguous-git", refused)
+                self.assertIn(hint, refused)
+        named = f"git -C {shlex.quote(str(self.repo))} commit -F {shlex.quote(str(message))}"
+        self.assertEqual(guard(self.index, self.repo, "Bash", {"command": named}), "")
+        (self.repo / "outgoing.txt").write_text(self.phrase + " again\n")
+        self.git("add", "outgoing.txt")
+        leaking = guard(self.index, self.repo, "Bash", {"command": named})
+        self.assertIn("private-context", leaking)
+        self.assertNotIn(hint, leaking)
+
 
 if __name__ == "__main__":
     unittest.main()

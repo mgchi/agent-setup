@@ -117,7 +117,7 @@ class ContextTests(unittest.TestCase):
                 if line in accepted:
                     self.store.remember(self.memory(evidence=line))
         self.store.capture(Capture(run_id="test", prompt="I want my workflow to be quiet for this run.", scope="example"))
-        with self.assertRaisesRegex(ValueError, "explicit user directive"):
+        with self.assertRaisesRegex(ValueError, "kept for its project"):
             self.store.remember(self.memory(evidence="I want my workflow to be quiet"))
 
     def test_a_request_to_remember_a_fact_is_a_statement_the_user_made(self) -> None:
@@ -149,7 +149,7 @@ class ContextTests(unittest.TestCase):
                 self.assertEqual(self.store.preference_candidates("test"), [line] if line in offered else [])
                 self.assertEqual(self.store.possible_statements("test"), [("preference", line)] if line in accepted else [])
                 if line in refused:
-                    with self.assertRaisesRegex(ValueError, "explicit user directive"):
+                    with self.assertRaisesRegex(ValueError, "kept for its project"):
                         self.store.remember(self.memory(evidence=line))
                 else:
                     self.store.remember(self.memory(evidence=line))
@@ -373,10 +373,41 @@ class ContextTests(unittest.TestCase):
         self.assertEqual(direct_user_text(split), "\n\n")
         self.assertEqual(direct_user_text("<br\nteam: off\n/>", complete=True), "\n\n")
 
-    def test_task_instructions_do_not_become_accepted_decisions(self) -> None:
-        self.store.capture(Capture(run_id="test", prompt="Build a migration tool.", scope="example"))
-        with self.assertRaises(ValueError):
-            self.store.remember(self.memory(kind="decision", scope="example", evidence="Build a migration tool."))
+    def test_a_line_without_standing_wording_is_kept_for_its_project_in_the_users_words(self) -> None:
+        line = "Heads up: any new tests you add should go in tests/unit/, please."
+        prompt = f"Fix the pager.\n{line}\n> Quoted helpers go in app/util.py."
+        self.store.capture(Capture(run_id="test", prompt=prompt, scope="example"))
+        kept = {"scope": "example", "evidence": line, "text": "Any new tests you add should go in tests/unit/."}
+        for kind in ("preference", "decision"):
+            self.assertTrue(self.store.remember(self.memory(key=kind, kind=kind, **kept)))
+        self.assertTrue(self.store.remember(self.memory(key="whole", **{**kept, "text": line})))
+        refused = [{"scope": "personal"}, {"evidence": "any new tests you add should go in tests/unit/"},
+                   {"text": "Put every test in tests/unit/."}, {"text": "new tests go in tests/unit/"},
+                   {"evidence": f"Fix the pager.\n{line}", "text": "Fix the pager."}]
+        for change in refused:
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "kept for its project as the person wrote it"):
+                self.store.remember(self.memory(key="other", **{**kept, **change}))
+        with self.assertRaisesRegex(ValueError, "literal, unquoted"):
+            self.store.remember(self.memory(key="quoted", scope="example", evidence="Quoted helpers go in app/util.py.",
+                                            text="Quoted helpers go in app/util.py."))
+        self.assertEqual({item.key for item in self.store.memories("example")}, {"preference", "decision", "whole"})
+        self.assertIn("tests/unit/", self.store.load(self.project, "Rename a function.").text)
+        self.assertNotIn("tests/unit/", self.store.load(self.root, "Rename a function.").text)
+
+    def test_a_session_without_a_project_keeps_only_a_line_that_says_it_is_standing_or_decided(self) -> None:
+        line = "Any new tests you add should go in tests/unit/, please."
+        self.store.capture(Capture(run_id="test", prompt=line + "\nI prefer concise responses.", scope="personal"))
+        with self.assertRaisesRegex(ValueError, "has no project"):
+            self.store.remember(self.memory(key="tests", evidence=line, text=line))
+        self.assertTrue(self.store.remember(self.memory()))
+
+    def test_a_line_that_says_it_is_standing_or_decided_is_kept_as_either_kind_in_the_agents_words(self) -> None:
+        aside = "FYI the team settled on running the nightly export at 02:00 UTC, so keep that in mind."
+        decided = "We decided that invoice exports run on the Postgres queue."
+        self.store.capture(Capture(run_id="test", prompt=f"{aside}\n{decided}", scope="example"))
+        self.assertTrue(self.store.remember(self.memory(key="export-time", kind="decision", scope="example", evidence=aside,
+                                                        text="The nightly export runs at 02:00 UTC.")))
+        self.assertTrue(self.store.remember(self.memory(key="export-queue", evidence=decided, text="Invoice exports use the Postgres queue.")))
 
     def test_query_retrieves_whole_relevant_memories_within_budget(self) -> None:
         lines = [f"I prefer detailed engineering rule {index}." for index in range(20)]
@@ -400,7 +431,7 @@ class ContextTests(unittest.TestCase):
 
     def test_expired_capture_and_memories_are_removed(self) -> None:
         self.store.remember(self.memory(expires=time.time() - 1))
-        self.assertEqual(self.store.memories("personal"), [])
+        self.assertEqual((self.store.memories("personal"), self.store.saved()), ([], []))
         self.store.capture(Capture(run_id="test", prompt="I prefer concise responses.", created=time.time() - 9 * 86400))
         with self.assertRaises(ValueError):
             self.store.remember(self.memory())

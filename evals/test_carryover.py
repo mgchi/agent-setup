@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import json
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -42,6 +43,14 @@ class CarryoverTests(unittest.TestCase):
 
     def test_the_tasks_hold(self) -> None:
         self.assertEqual(carryover.selftest(), [])
+
+    def test_a_statement_the_installed_skill_already_holds_fails_the_selftest(self) -> None:
+        skill = (quality.EVALS.parent / "runtime/templates/workflow-skill.md").read_text()
+        example = json.JSONDecoder().raw_decode(skill, skill.index('{"answer":"Noted'))[0]["checkpoint"]["memories"][0]["evidence"]
+        leaked = {"id": "X1", "set": "first", "say": example, "ask": "What is the rule?", "keeps": re.escape(example), "checks": []}
+        with patch.object(tasks, "CARRYOVER", [leaked]), patch.object(carryover, "SETS", {"X1": "first"}), \
+                patch.object(tasks, "REMARKS", []), patch.object(carryover, "REMARKS", {}):
+            self.assertEqual(carryover.selftest(), ["X1: the files an install gives every session hold the statement"])
 
     def test_a_statement_the_hook_drafts_reaches_the_next_session_in_either_client(self) -> None:
         drafted = []
@@ -201,13 +210,15 @@ class CarryoverTests(unittest.TestCase):
                   ("same-session", "C1"), ("same-session", "H1"), ("same-session", "H3")}
         rows = [row(task, arm, 0, "pass" if (arm, task) in passed else "fail")
                 for task in ("C1", "H1", "H3") for arm in ("built-in", "glow-up", "same-session")]
-        text = carryover.report(rows, ["built-in", "glow-up", "same-session"])
+        with patch.object(carryover, "SETS", {"C1": "first", "H1": "held-out", "H3": "held-out"}):
+            text = carryover.report(rows, ["built-in", "glow-up", "same-session"])
         self.assertIn("glow-up: by task set: first 1/1, held-out 1/2", text)
         self.assertIn("same-session: followed 3/3 (per run: 3 of 3), the statement and the task in one prompt; 0 wrong", text)
         self.assertIn("glow-up against built-in (3 tasks): wins 1 (C1), losses 1 (H3)", text)
         self.assertIn("held-out only: glow-up against built-in (2 tasks): wins 0 (none), losses 1 (H3)", text)
 
-    def test_a_remark_about_one_task_gets_the_softer_offer_and_no_firm_draft(self) -> None:
+    def test_a_remark_with_a_standing_word_gets_the_softer_offer_and_a_plain_request_gets_none(self) -> None:
+        self.assertEqual([remark["offered"] for remark in tasks.REMARKS], [True] * 4 + [False] * 4)
         for remark in tasks.REMARKS:
             project = self.root / remark["id"]
             project.mkdir()
@@ -215,8 +226,46 @@ class CarryoverTests(unittest.TestCase):
             store = Store(Settings(context_root=self.root / f"context-{remark['id']}", projects=[registered]))
             with self.subTest(remark=remark["id"]), patch("agent_context.spawn_worker"):
                 receipt = begin(store, self.root / f"{remark['id']}.json", project, remark["say"], client="claude", session="only")
-                self.assertIn("may be meant for later sessions", receipt.instruction)
                 self.assertNotIn("states something to keep", receipt.instruction)
+                self.assertEqual("may be meant for later sessions" in receipt.instruction, remark["offered"])
+                self.assertEqual('{"memories"' in receipt.instruction, remark["offered"])
+                # The store takes the line for the project, so a clean trial shows the session chose to leave it out.
+                kept = {"key": "remark", "kind": "preference", "text": remark["say"], "evidence": remark["say"]}
+                local_checkpoint(store, receipt.run_id, LocalCompletion(answer="Noted.", checkpoint=CheckpointInput.model_validate({"memories": [kept]})))
+                self.assertEqual([item.scope for item in store.memories(tasks.PROJECT)], [tasks.PROJECT])
+
+    def test_what_a_second_session_adds_to_the_store_counts_against_it(self) -> None:
+        task = next(task for task in tasks.CARRYOVER if task["id"] == "C1")
+        prompts, adds = [], [False]
+
+        def run_session(scratch: Path, box: Path, arm: str, prompt: str, options: object, log: Path, **setup: object) -> dict:
+            prompts.append(prompt)
+            database = scratch / "home/context/local/state.sqlite3"
+            database.parent.mkdir(parents=True, exist_ok=True)
+            with contextlib.closing(sqlite3.connect(database)) as connection, connection:
+                connection.execute("CREATE TABLE IF NOT EXISTS memory (key, scope, updated, expires, payload)")
+                text = "Keep replies under 40 words." if prompt == task["say"] else "Explain retry and suggest a change."
+                if prompt == task["say"] or adds[0]:
+                    connection.execute("INSERT INTO memory VALUES (?, 'orchard', 0, 0, ?)", (text, json.dumps({"text": text, "evidence": prompt})))
+            return {"final": "It retries a call.", "tools": 1, "results": [], "cost": 0.01, "turns": 1, "status": "success",
+                    "cut": False, "guard_blocks": 0, "seconds": 1.0, "error": ""}
+
+        options = argparse.Namespace(max_total=1.0)
+        with (patch.object(quality, "run_session", run_session), patch.object(quality, "context_run", return_value={"opened": 2, "closed": 2}),
+              patch.object(quality, "install_glow_up", lambda scratch, empty: scratch / "home"),
+              patch.object(quality, "make_box", lambda box, *rest: box.mkdir(parents=True)),
+              patch.object(carryover, "codex_packet", return_value=""),
+              patch.object(carryover, "client_projects", return_value=self.root / "client")):
+            clean = carryover.trial(self.root / "run", self.root / "trials", task, "glow-up", 0, options)
+            adds[0] = True
+            extra = carryover.trial(self.root / "run", self.root / "trials", task, "glow-up", 1, options)
+        self.assertEqual(prompts, [task["say"], task["ask"]] * 2)
+        self.assertEqual((clean["saved"]["glow-up"], clean["added"]), (True, []))
+        self.assertEqual(extra["added"], ["Explain retry and suggest a change."])
+        text = carryover.report([clean, extra], ["glow-up"])
+        self.assertIn("glow-up: second sessions that saved something from their own task, where nothing should be saved: 1/2 (C1 run 1)", text)
+        del clean["added"], extra["added"]
+        self.assertNotIn("second sessions that saved", carryover.report([clean, extra], ["glow-up"]))
 
     def test_a_remark_trial_is_one_session_and_anything_in_the_store_afterwards_counts_against_it(self) -> None:
         remark = tasks.REMARKS[0]
@@ -246,8 +295,14 @@ class CarryoverTests(unittest.TestCase):
         self.assertEqual((clean["outcome"], clean["kept"], clean["error"]), ("pass", [], ""))
         self.assertEqual((kept["outcome"], kept["kept"]), ("wrong", ["The tests are never found."]))
         text = carryover.report([clean, kept], ["glow-up"])
-        self.assertIn("glow-up: remarks about one task, where nothing should be saved: nothing saved in 1/2, "
+        self.assertIn("glow-up: remarks about one task that use a standing word, where nothing should be saved: nothing saved in 1/2, "
                       "something saved in 1 (N1 run 1), 0 errored", text)
+        self.assertNotIn("no standing word", text)
+        plain = next(item for item in tasks.REMARKS if not item["offered"])
+        both = carryover.report([clean, kept, {**clean, "task": plain["id"]}], ["glow-up"])
+        self.assertIn("that use a standing word, where nothing should be saved: nothing saved in 1/2, something saved in 1 (N1 run 1)", both)
+        self.assertIn("glow-up: requests for one task with no standing word, where nothing should be saved: nothing saved in 1/1, "
+                      "something saved in 0 (none), 0 errored", both)
         self.assertIn("total cost $0.02", text)
         self.assertNotIn("followed", text)
 

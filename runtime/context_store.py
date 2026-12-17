@@ -725,6 +725,13 @@ def decision_evidence(evidence: str) -> bool:
     return "?" not in evidence and bool(_DECISION.match(evidence.strip()) or _DECISION_WORDS.search(evidence))
 
 
+def own_words(memory: Memory, user_text: str) -> bool:
+    """The evidence is one whole line the user wrote, and the text is copied from it. Capitals and a closing period may differ."""
+    line = memory.evidence.strip()
+    text = " ".join(memory.text.split()).rstrip(".").casefold()
+    return bool(text) and line in (part.strip() for part in user_text.splitlines()) and text in " ".join(line.split()).casefold()
+
+
 class FixableError(ValueError):
     """A refusal its caller can fix. Every message is fixed text, safe to show."""
 
@@ -735,19 +742,24 @@ def validate_memory_capture(memory: Memory, capture: Capture) -> None:
     if memory.run_id != capture.run_id:
         raise FixableError("Memory must match its captured run.")
     if memory.scope != "personal" and memory.scope != capture.scope:
-        raise FixableError("A capture can create only personal memory or memory for its own project.")
+        raise FixableError("A capture can create only personal memory or memory for its own project. "
+                           "Leave scope out to use this session's project.")
     if memory.kind in {"preference", "decision"}:
         if memory.source != f"session:{memory.run_id}":
             raise FixableError("User statements must cite their captured session.")
         user_text = captured_user_text(capture)
         if memory.evidence not in user_text:
             raise FixableError("Evidence must be literal, unquoted text from the captured user prompt.")
-        if memory.kind == "preference" and not (capture.preference_import or preference_evidence(memory.evidence, user_text)):
-            raise FixableError("A preference requires an explicit user directive. "
-                                  "Cite a whole line that says it is standing, with From now on, Always, Never, I prefer or Remember that.")
-        if memory.kind == "decision" and not decision_evidence(memory.evidence):
-            raise FixableError("A decision requires explicit user acceptance of the stated choice. "
-                                  "Cite a whole line that says We decided, The team decided or We agreed, or starts with Decision:.")
+        # A line that says it is standing or decided may apply in every project and take the agent's wording.
+        stated = preference_evidence(memory.evidence, user_text) or decision_evidence(memory.evidence)
+        if stated or (capture.preference_import and memory.kind == "preference"):
+            return
+        if capture.scope == "personal":
+            raise FixableError("This session has no project, so it can keep only a line that says it is standing or decided. "
+                               "Register the folder with project add to keep other lines.")
+        if memory.scope == "personal" or not own_words(memory, user_text):
+            raise FixableError("A line that does not say it is standing or decided is kept for its project as the person wrote it. "
+                               "Leave scope and text out and cite the whole line as evidence.")
     else:
         source = Path(memory.source).expanduser()
         if not source.is_absolute() or sensitive_path(str(source)) or linked_path(source):
@@ -760,7 +772,7 @@ def persist_memories(connection: sqlite3.Connection, memories: list[Memory], max
     keys = {(item.scope, item.key) for item in memories}
     contents = {(item.scope, item.kind, item.text) for item in memories}
     if len(keys) != len(memories) or len(contents) != len(memories):
-        raise ValueError("A memory batch must use distinct keys and contents.")
+        raise FixableError("A memory batch must use distinct keys and contents.")
     now = time.time()
     changes: list[bool] = []
     connection.execute("DELETE FROM memory WHERE expires>0 AND expires<=?", (now,))
@@ -791,7 +803,7 @@ def persist_memories(connection: sqlite3.Connection, memories: list[Memory], max
         ).fetchall()
         disposable = [(rowid,) for rowid, scope, key in candidates if (scope, key) not in keys][:excess]
         if len(disposable) < excess:
-            raise ValueError("Memory capacity cannot hold these entries and standing preferences. Update or consolidate existing keys first.")
+            raise FixableError("Memory capacity cannot hold these entries and standing preferences. Update or consolidate existing keys first.")
         connection.executemany("DELETE FROM memory WHERE rowid=?", disposable)
     return changes
 
@@ -949,6 +961,13 @@ class Store:
                                      (time.time(), scope, self.settings.max_memory)).fetchall()
         memories = [Memory.model_validate_json(row[0]) for row in rows]
         return [memory for memory in memories if not memory.review_after or memory.review_after > time.time()]
+
+    def saved(self, scope: str | None = None) -> list[Memory]:
+        """Every unexpired memory, or one scope's, for the person to review."""
+        with self.connection() as connection:
+            rows = connection.execute("SELECT payload FROM memory WHERE (expires=0 OR expires>?) AND (? IS NULL OR scope=?) ORDER BY scope, key",
+                                      (time.time(), scope, scope)).fetchall()
+        return [Memory.model_validate_json(row[0]) for row in rows]
 
     def disclosure_memories(self) -> list[Memory]:
         with self.connection() as connection:

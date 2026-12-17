@@ -37,7 +37,7 @@ import migrate_local
 import turn_handoff
 import uninstall_local
 
-VERSION = "0.3.1"
+VERSION = "0.3.2"
 SETTINGS_PATH = Path.home() / ".config/agent-context/settings.json"
 SCRIPT = Path(__file__).resolve()
 CONTINUATION = "[context-workflow-checkpoint]"
@@ -119,8 +119,8 @@ class MemoryDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
     key: str
     kind: Literal["preference", "decision", "lesson"]
-    scope: Scope
-    text: str
+    scope: Scope | None = None  # Left out, a memory belongs to the session's project.
+    text: str = ""  # Left out, the evidence line itself is saved.
     evidence: str
     source: str = ""
     expires: float = Field(default=0, ge=0)
@@ -143,6 +143,31 @@ class LocalCompletion(BaseModel):
 
 class ProjectList(BaseModel):
     projects: list[Project]
+
+
+class SavedMemory(BaseModel):
+    scope: Scope
+    key: str
+    kind: str
+    text: str
+    evidence: str
+    source: str
+    saved: str
+    expires: str
+
+
+class MemoryList(BaseModel):
+    memories: list[SavedMemory]
+
+
+def list_memories(store: Store, scope: str | None = None) -> MemoryList:
+    """What the store holds, for the person to review. `forget --scope <scope> --key <key>` removes one."""
+    def local(moment: float, form: str) -> str:
+        return time.strftime(form, time.localtime(moment)) if moment else ""
+
+    return MemoryList(memories=[SavedMemory(scope=item.scope, key=item.key, kind=item.kind, text=item.text, evidence=item.evidence,
+                                            source=item.source, saved=local(item.updated, "%Y-%m-%d %H:%M"),
+                                            expires=local(item.expires, "%Y-%m-%d")) for item in store.saved(scope)])
 
 
 def installation(runtime: Path) -> dict[str, JsonValue]:
@@ -444,7 +469,7 @@ def run_path(store: Store, run_id: str) -> Path:
     return path
 
 
-class UnknownRun(ValueError):
+class UnknownRun(FixableError):
     """The run was never opened here, or retention has pruned it."""
 
 
@@ -617,8 +642,9 @@ def draft_hint(store: Store, run: Run) -> str:
 def local_completion_instruction(store: Store, run: Run, directory: Path, settings_path: Path, *, reminder: bool = False) -> str:
     bundle = shlex.quote(str(directory / "task-inputs" / "local.json"))
     lead_in = ("No advisers selected. Stage" if reminder else
-               "No advisers selected. This turn needs no context command unless it yields a preference, decision or "
-               "lesson to keep: the run closes itself when you stop. Only to keep one, stage")
+               "No advisers selected. This turn needs no context command unless the prompt gives a preference, rule, convention or "
+               "fact for later sessions, or the turn yields a decision or lesson to keep: the run closes itself when you stop. "
+               "Only to keep one, stage")
     return (f"{lead_in} the outgoing answer in the local JSON file "
             f"(answer, optional sanitized request, evidence, checkpoint). Run {cli_command(settings_path)} "
             f"checkpoint --run {run.run_id} --local-file {bundle}, then finish --run {run.run_id} with the same CLI, "
@@ -1062,13 +1088,14 @@ def checkpoint_guidance(error: Exception, local: bool) -> str:
     fields = [f"{'.'.join(map(str, item['loc'])) or 'file'}: {item['msg']}" for item in error.errors(include_input=False)[:6]]
     shape = f'{{"answer": "...", "checkpoint": {MEMORY_SHAPE}}}' if local else MEMORY_SHAPE
     return "\n".join([*fields, f"Expected {shape}. kind is preference, decision or lesson; "
-                               "scope is personal or the project's name; memories is optional."]) + "\n"
+                               "scope is personal for every project, or left out for this session's project; "
+                               "text may be left out to save the evidence line as written; memories is optional."]) + "\n"
 
 
 def local_checkpoint(store: Store, run_id: str, bundle: LocalCompletion) -> CheckpointResult:
     run = read_run(store, run_id)
     if run.providers:
-        raise ValueError("The local completion path requires a run with no selected advisers.")
+        raise FixableError("The local completion path requires a run with no selected advisers.")
     disclosure, _ = screen_candidate(store, run, bundle.answer, bundle.request)
     disclosure.scan(bundle.evidence)
     return checkpoint(store, run_id, bundle.checkpoint)
@@ -1080,8 +1107,8 @@ def checkpoint(store: Store, run_id: str, request: CheckpointInput) -> Checkpoin
         run = read_run(store, run_id)
         sources = authoritative_state(store, run.cwd, run.scope)
         if sources != run.source_state:
-            raise ValueError("Context sources changed; refresh and read the current packet before checkpointing.")
-        memories = [Memory(key=item.key, kind=item.kind, scope=item.scope, text=item.text,
+            raise FixableError("Context sources changed; refresh and read the current packet before checkpointing.")
+        memories = [Memory(key=item.key, kind=item.kind, scope=item.scope or run.scope, text=item.text or item.evidence.strip(),
                            evidence=item.evidence, source=item.source or f"session:{run_id}", run_id=run_id,
                            expires=item.expires, review_after=item.review_after)
                     for item in request.memories]
@@ -1089,18 +1116,27 @@ def checkpoint(store: Store, run_id: str, request: CheckpointInput) -> Checkpoin
         result = CheckpointResult(run_id=run_id, memory_keys=[item.key for item in memories],
             note=clean(request.note, 1000), source_state=sources, revision=revision,
             request_sha256=digest(request.model_dump_json()))
+
+        def same(other: CheckpointResult) -> bool:
+            return other.model_dump(exclude={"completed"}) == result.model_dump(exclude={"completed"})
+
+        def gives_way(other: CheckpointResult) -> bool:
+            # A stop can close a run before its turn ends. That record kept nothing, so the turn may still keep memory once.
+            return bool(result.memory_keys) and not other.memory_keys
+
         saved_path = directory / "checkpoint.json"
         if saved_path.exists():
             saved = CheckpointResult.model_validate_json(complete_text(saved_path))
-            if saved.model_dump(exclude={"completed"}) != result.model_dump(exclude={"completed"}):
-                raise ValueError("Run already has a different checkpoint; begin a new run.")
-            return saved
+            if same(saved):
+                return saved
+            if not gives_way(saved):
+                raise FixableError("Run already has a different checkpoint; begin a new run.")
         pending_path = directory / "checkpoint-request.json"
-        if pending_path.exists():
-            pending = CheckpointResult.model_validate_json(complete_text(pending_path))
-            if pending.model_dump(exclude={"completed"}) != result.model_dump(exclude={"completed"}):
-                raise ValueError("Run already has a different checkpoint request; retry the original request or begin a new run.")
+        pending = CheckpointResult.model_validate_json(complete_text(pending_path)) if pending_path.exists() else None
+        if pending is not None and same(pending):
             result = pending
+        elif pending is not None and not gives_way(pending):
+            raise FixableError("Run already has a different checkpoint request; retry the original request or begin a new run.")
         else:
             for memory in memories:
                 store.validate_memory(memory)
@@ -1127,7 +1163,7 @@ def finish(store: Store, run_id: str) -> dict[str, object]:
             raise FixableError("This run has no checkpoint to verify. It closes itself when you stop.")
         saved = CheckpointResult.model_validate_json(complete_text(directory / "checkpoint.json"))
         if saved.source_state != authoritative_state(store, run.cwd, run.scope) or saved.revision != revision_state(run.cwd):
-            raise ValueError("Context or checkout changed after checkpoint; begin and checkpoint a current run.")
+            raise FixableError("Context or checkout changed after checkpoint; begin and checkpoint a current run.")
     return {"done": True, "run_id": run_id, "revision": saved.revision,
             "unknowns": ["remote synchronization", "hosted checks", "merge or deployment", "resource cleanup"]}
 
@@ -1308,6 +1344,9 @@ def parser() -> argparse.ArgumentParser:
     add.add_argument('--adviser-access', choices=['none', 'selected-files'])
     add.add_argument('--brief', action='store_true', help='Show the project mode and next step.')
     project_commands.add_parser('list')
+    memory = commands.add_parser('memory').add_subparsers(dest='memory_command', required=True)
+    memory.add_parser('list', help='Show what is saved. "forget --scope <scope> --key <key>" removes one entry.').add_argument(
+        '--scope', help='personal, or one project. Every scope by default.')
     commands.add_parser('update', help='Pull your Glow Up clone and install it.')
     removal = commands.add_parser('uninstall', help='List what removing Glow Up would change. Your settings, notes and saved memory stay.')
     removal.add_argument('--apply', action='store_true', help='Remove it.')
@@ -1468,7 +1507,7 @@ def main() -> int:
         elif options.command == "checkpoint":
             if options.local_file:
                 if options.local_file.resolve().parent != run_path(store, options.run) / "task-inputs":
-                    raise ValueError("Place the local completion file in this run's task-inputs directory.")
+                    raise FixableError("Place the local completion file in this run's task-inputs directory.")
                 output = local_checkpoint(store, options.run, LocalCompletion.model_validate_json(complete_text(options.local_file)))
             else:
                 request = CheckpointInput.model_validate_json(complete_text(options.file)) if options.file else CheckpointInput()
@@ -1491,6 +1530,8 @@ def main() -> int:
         elif options.command == "cooldown":
             store.reset_cooldown(options.reset)
             output = "Cooldown reset. The next request will retry the configured model."
+        elif options.command == "memory":
+            output = list_memories(store, options.scope)
         elif options.command == "forget":
             store.forget(options.scope, options.key)
             output = "Memory retired from the store and generated inbox entries. Human-authored source documents are unchanged."
