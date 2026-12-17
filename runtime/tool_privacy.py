@@ -211,7 +211,9 @@ def git_directory(arguments: list[str], cwd: Path) -> Path:
 
 
 def git_named_files(words: list[str], cwd: Path) -> list[Path] | None:
-    """The files a lone `git add` or `git diff` names. Both stay on this computer, and a commit still checks what is staged."""
+    """The files a lone `git add` or `git diff` names. A commit still checks what is staged."""
+    # Git may pass a file to a filter or diff program the repository configures. Naming the file adds nothing
+    # to that: `git add -A` and a bare `git diff` reach the same programs and name no file to check.
     if words[0] not in GIT:
         return None
     arguments = words[1:]

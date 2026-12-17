@@ -590,6 +590,13 @@ class PlainLocalFileTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn("private-path-egress", refusal)
 
+    def test_naming_the_file_gives_git_nothing_that_staging_everything_does_not(self) -> None:
+        # A filter or diff program the repository configures sees the file either way.
+        self.shared(self.evidence)
+        for command in ("git add -A", "git add .", "git add -u", "git diff", "git add lesson.md", "git diff lesson.md"):
+            with self.subTest(command=command):
+                self.assertEqual(guard(self.index, self.repo, "Bash", {"command": command}), "")
+
     def test_staging_by_name_leaves_the_commit_check_in_place(self) -> None:
         self.git("init", "-q")
         self.shared(self.evidence, "tracked.md")

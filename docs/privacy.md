@@ -74,6 +74,11 @@ names the file gets the full check and is refused: a pipe, a redirect or a
 chained command, an upload, a script or a formatter run on the file, and a
 commit that stages the private words as new text.
 
+Git can pass a file to a program your repository's Git settings name, such
+as a clean filter or a diff driver. The guard does not read those settings,
+for these two commands or for `git add -A` and a bare `git diff`, which name
+no file and were always allowed.
+
 ## Run inputs
 
 Files the agent prepares for a review or a checkpoint belong in
