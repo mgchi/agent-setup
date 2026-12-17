@@ -92,6 +92,10 @@ unclear. We read every answer that did not pass, added those two to the
 labeled answers, fixed the grader and graded the saved answers again. That
 moved `notes` from 49 to 51. No other pass count changed.
 
+Release 0.3.1 changed what a session saves and how saved lines load, so
+`notes` and `glow-up` ran again at commit `756da3b`: 102 sessions, none
+errored, $0.39. Both passed 51 of 51 again.
+
 To print a finished run again with the current grader:
 
 ```sh
