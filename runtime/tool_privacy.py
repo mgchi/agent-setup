@@ -153,24 +153,84 @@ def local_arguments(words: list[str], options: str) -> list[str] | None:
     return arguments or None
 
 
-def private_command(command: str, cwd: Path, index: DisclosureIndex) -> bool:
+def lone_words(command: str) -> list[str]:
+    """The words of one command with no pipe, redirect, chain, variable or substitution; empty for anything else."""
     if SHELL_OPERATORS.search(command) or '$' in command:
-        return False
+        return []
     words = shell_words(command)
-    if not words:
-        return False
+    # zsh runs `=(command)` and the code in a glob qualifier, so a parenthesis outside quotes is not plain either.
+    lexer = shlex.shlex(command, posix=True, punctuation_chars='()')
+    lexer.whitespace_split = True
+    lexer.commenters = ''
+    return words if list(lexer) == words else []
+
+
+def named_operands(words: list[str]) -> list[str] | None:
+    """The files a lone rm, ls, grep, cat, head or tail names, as written; None for any other command."""
     executable = words[0]
     if executable in {'rm', '/bin/rm', '/usr/bin/rm'}:
         arguments = local_arguments(words[1:], 'f')
-        return arguments is not None and all(temporary_input(path_at(word, cwd), index) for word in arguments)
-    if executable in {'ls', '/bin/ls', '/usr/bin/ls'}:
+    elif executable in {'ls', '/bin/ls', '/usr/bin/ls'}:
         arguments = local_arguments(words[1:], 'laAdh1t')
-        return arguments is not None and all(private(path_at(word, cwd), index) for word in arguments)
-    if executable in {'grep', '/usr/bin/grep'}:
+    elif executable in {'grep', '/usr/bin/grep'}:
         # The first operand is the pattern; without a file operand grep would read standard input.
         arguments = local_arguments(words[1:], 'rilnEFwchHovsx')
-        return (arguments is not None and len(arguments) > 1
-                and all(private(path_at(word, cwd), index) for word in arguments[1:]))
+        arguments = arguments[1:] if arguments and len(arguments) > 1 else None
+    elif executable in {'cat', '/bin/cat', 'head', '/usr/bin/head', 'tail', '/usr/bin/tail'}:
+        arguments = words[1:]
+        if Path(executable).name in {'head', 'tail'} and arguments[:1] == ['-n']:
+            if len(arguments) < 3 or not arguments[1].isdigit():
+                return None
+            arguments = arguments[2:]
+        if not arguments or any(word.startswith('-') for word in arguments):
+            return None
+    else:
+        return None
+    return arguments
+
+
+GIT = {'git', '/usr/bin/git', '/opt/homebrew/bin/git'}
+GIT_OPTIONS = {'--no-pager', '--paginate', '--no-optional-locks', '--no-replace-objects',
+               '--literal-pathspecs', '--glob-pathspecs', '--noglob-pathspecs', '--icase-pathspecs'}
+
+
+def git_directory(arguments: list[str], cwd: Path) -> Path:
+    """Take git's leading options off the arguments and return the directory git will run in."""
+    target = cwd
+    while arguments and arguments[0].startswith('-'):
+        option = arguments.pop(0)
+        if option == '-C':
+            if not arguments:
+                raise DisclosureError('ambiguous-git-directory')
+            target = path_at(arguments.pop(0), target)
+        elif option.startswith('-C'):
+            target = path_at(option[2:], target)
+        elif option not in GIT_OPTIONS:
+            raise DisclosureError('ambiguous-git-command')
+    return target
+
+
+def git_named_files(words: list[str], cwd: Path) -> list[Path] | None:
+    """The files a lone `git add` or `git diff` names. Both stay on this computer, and a commit still checks what is staged."""
+    if words[0] not in GIT:
+        return None
+    arguments = words[1:]
+    directory = git_directory(arguments, cwd)
+    if arguments[:1] == ['add']:
+        operands = arguments[1:]
+    elif arguments[:1] == ['diff']:
+        operands = arguments[2:] if arguments[1:2] in (['--cached'], ['--staged']) else arguments[1:]
+    else:
+        return None
+    files = local_arguments(operands, '')
+    return None if files is None else [path_at(word, directory) for word in files]
+
+
+def private_command(command: str, cwd: Path, index: DisclosureIndex) -> bool:
+    words = lone_words(command)
+    if not words:
+        return False
+    executable = words[0]
     if executable in {*COMMANDS, *(str(installed_bin() / name) for name in COMMANDS)} and len(words) > 1:
         offset = 1
         if words[offset] == '--settings' or words[offset].startswith('--settings='):
@@ -197,14 +257,12 @@ def private_command(command: str, cwd: Path, index: DisclosureIndex) -> bool:
                 if not private(path_at(word.split('=', 1)[1], cwd), index):
                     return False
         return True
-    if executable not in {'cat', '/bin/cat', 'head', '/usr/bin/head', 'tail', '/usr/bin/tail'}:
+    operands = named_operands(words)
+    if operands is None:
         return False
-    arguments = words[1:]
-    if Path(executable).name in {'head', 'tail'} and arguments[:1] == ['-n']:
-        if len(arguments) < 3 or not arguments[1].isdigit():
-            return False
-        arguments = arguments[2:]
-    return bool(arguments) and all(not word.startswith('-') and private(path_at(word, cwd), index) for word in arguments)
+    # Removal is for a run's own input files only; canonical context stays.
+    allowed = temporary_input if Path(executable).name == 'rm' else private
+    return all(allowed(path_at(word, cwd), index) for word in operands)
 
 
 def local_file_target(cwd: Path, tool: str, payload: JsonValue, *, changing: bool = False) -> Path | None:
@@ -246,6 +304,36 @@ def private_operation(index: DisclosureIndex, cwd: Path, tool: str, payload: Jso
                     and all(temporary_input(path_at(value, cwd), index) for value in targets))
         return bool(targets) and '*** Delete File:' not in patch and all(private(path_at(value, cwd), index) for value in targets)
     return False
+
+
+def local_files(cwd: Path, tool: str, payload: JsonValue) -> set[Path]:
+    """The files a plain local call names. Such a call sends nothing, so they are not matched against private text."""
+    if not isinstance(payload, dict):
+        return set()
+    name = tool.lower().split('__')[-1].split('.')[-1]
+    command = payload.get('command', payload.get('cmd'))
+    patch = payload.get('patch', payload.get('input', command))
+    files: list[Path] | None = None
+    try:
+        if name in {'read', 'read_file', 'write', 'write_file', 'edit', 'edit_file'}:
+            target = local_file_target(cwd, tool, payload)
+            files = None if target is None else [target]
+        elif name in {'bash', 'exec_command', 'shell_command'} and isinstance(command, str):
+            words = lone_words(command)
+            operands = named_operands(words) if words else None
+            if operands is not None:
+                files = [path_at(word, cwd) for word in operands]
+            elif words:
+                files = git_named_files(words, cwd)
+        elif name == 'apply_patch' and isinstance(patch, str) and len(payload) == 1:
+            targets = [first or second for first, second in PATCH_PATH.findall(patch)]
+            written = re.findall(r'^\*\*\* (?:Add|Update) File: (.+)$', patch, re.MULTILINE)
+            # A deletion or a move is not a plain edit, so a patch that holds one keeps the full check.
+            files = [path_at(value, cwd) for value in written] if written == targets else None
+    except (DisclosureError, RuntimeError):
+        # A git option the guard cannot read, or a home folder that does not exist: the call names no file here.
+        return set()
+    return set(files or [])
 
 
 def executable_reference(cwd: Path, tool: str, payload: JsonValue) -> Path | None:
@@ -442,24 +530,12 @@ def staged_commands(index: DisclosureIndex, cwd: Path, texts: list[str]) -> None
         for command in re.split(r'[\n;|&]+', text):
             words = shell_words(command)
             for position, word in enumerate(words):
-                if word not in {'git', '/usr/bin/git', '/opt/homebrew/bin/git'}:
+                if word not in GIT:
                     continue
                 arguments = words[position + 1:]
-                target = cwd
                 if words[:position] not in ([], ['command']):
                     raise DisclosureError('ambiguous-git-command')
-                while arguments and arguments[0].startswith('-'):
-                    option = arguments.pop(0)
-                    if option == '-C':
-                        if not arguments:
-                            raise DisclosureError('ambiguous-git-directory')
-                        target = path_at(arguments.pop(0), target)
-                    elif option.startswith('-C'):
-                        target = path_at(option[2:], target)
-                    elif option not in {'--no-pager', '--paginate', '--no-optional-locks',
-                                        '--no-replace-objects', '--literal-pathspecs',
-                                        '--glob-pathspecs', '--noglob-pathspecs', '--icase-pathspecs'}:
-                        raise DisclosureError('ambiguous-git-command')
+                target = git_directory(arguments, cwd)
                 if arguments and arguments[0] in {'commit', 'push'}:
                     inspected = True
                     if arguments[0] == 'push' and str(target.resolve()) in index.private_github_repositories:
@@ -486,8 +562,8 @@ def guard(index: DisclosureIndex, cwd: Path, tool_name: str, tool_input: JsonVal
         if isinstance(tool_input, dict) and isinstance(tool_input.get('workdir'), str):
             cwd = path_at(tool_input['workdir'], cwd)
         texts = decoded_strings(tool_input)
+        credentials = DisclosureIndex(root=index.root)
         if private_operation(index, cwd, tool_name, tool_input):
-            credentials = DisclosureIndex(root=index.root)
             for text in texts:
                 credentials.scan(text)
             return ''
@@ -495,6 +571,7 @@ def guard(index: DisclosureIndex, cwd: Path, tool_name: str, tool_input: JsonVal
             index.scan(text)
         executable = executable_reference(cwd, tool_name, tool_input)
         edited = local_file_target(cwd, tool_name, tool_input, changing=True)
+        local = local_files(cwd, tool_name, tool_input)
         for path in references(texts, cwd, index):
             # Interpreter and package-manager launchers are commonly symlinked.
             # Resolve and scan this one executable; attachment arguments stay as written.
@@ -511,7 +588,8 @@ def guard(index: DisclosureIndex, cwd: Path, tool_name: str, tool_input: JsonVal
             # Do not follow aliases or exempt other devices, FIFOs or sockets.
             if path == Path(os.devnull) and not linked(path) and stat.S_ISCHR(path.stat().st_mode):
                 continue
-            index.scan_file(path)
+            # The text of the call is checked in full above. A file it only opens here keeps the credential and link checks.
+            (credentials if path in local else index).scan_file(path)
         name = tool_name.lower().split('__')[-1].split('.')[-1]
         if name in {'bash', 'exec_command', 'shell_command', 'exec', 'js', 'run_code', 'run'}:
             staged_commands(index, cwd, texts)

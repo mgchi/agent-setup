@@ -2,6 +2,18 @@
 
 Each release lists what changed for someone who uses Glow Up. `glow-up --version` prints the release you have installed.
 
+## 0.3.3 (2026-12-17)
+
+### Changed
+
+- What the disclosure guard blocks changed: it refuses less for your own files. A file outside your private context that repeats 24 words from a private file or a saved memory entry used to be refused by name, even for a plain read. A call that only opens such a file on your computer now gets the credential and symlink checks alone. That covers the read, write and edit tools, a patch that only adds or updates files, and `cat`, `head -n`, `tail -n`, `grep`, `ls`, `rm`, `git add` or `git diff` run alone on files you name.
+- Anything a call sends keeps the full check. An upload, a pipe, a redirect, a chained command, a write or edit whose own text holds the private words, and a commit that stages them as new text are refused as before.
+- `docs/privacy.md` now says that every saved memory entry counts as private text, and lists the calls above.
+
+### Fixed
+
+- A command with a parenthesis outside quotes no longer counts as a plain command on private files. zsh runs `=(command)` and the code in a glob qualifier, so such a command could send a private file while the guard read it as a local `cat`, `ls` or `grep`. A parenthesis inside quotes is unaffected.
+
 ## 0.3.2 (2026-12-17)
 
 ### Changed

@@ -37,7 +37,7 @@ import migrate_local
 import turn_handoff
 import uninstall_local
 
-VERSION = "0.3.2"
+VERSION = "0.3.3"
 SETTINGS_PATH = Path.home() / ".config/agent-context/settings.json"
 SCRIPT = Path(__file__).resolve()
 CONTINUATION = "[context-workflow-checkpoint]"

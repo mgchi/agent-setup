@@ -289,6 +289,18 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn(f"Load {home / '.claude/skills/context-workflow/SKILL.md'} once", context)
         self.assertNotIn("~/.claude", context)
 
+    def test_a_saved_entry_leaves_a_local_read_of_a_file_that_repeats_it_open(self) -> None:
+        words = "I prefer " + " ".join(f"savedline{number:03d}" for number in range(26))
+        run_id = self.start(words)
+        self.store.remember(Memory(key="made-up", kind="preference", scope="personal", text="Keep the made-up words.",
+                                   evidence=words, source=f"session:{run_id}", run_id=run_id))
+        note = self.cwd / "lesson.md"
+        note.write_text(f"My own notes.\n{words}\n")
+        read = self.event("PreToolUse", tool_name="Read", tool_input={"file_path": str(note)})
+        self.assertEqual(hook(self.store, self.settings_path, read, "codex"), "")
+        upload = self.event("PreToolUse", tool_name="upload", tool_input={"path": str(note)})
+        self.assertIn("private-context", hook(self.store, self.settings_path, upload, "codex"))
+
     def test_help_and_the_registration_hint_name_the_command(self) -> None:
         self.assertTrue(parser().format_usage().startswith("usage: glow-up "))
         self.assertIn("glow-up project add", brief_status(self.store, self.settings_path, self.root))
