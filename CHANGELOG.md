@@ -21,6 +21,9 @@ Each release lists what changed for someone who uses Glow Up. `glow-up --version
 - A turn that stops more than once, for example while a background job runs, can still save an entry. The first stop used to close the run for good.
 - A refused checkpoint prints the rule it broke in more cases.
 - A refused `git commit` or `git push` names the command form the guard can check. What the guard blocks is unchanged.
+- A receipt names the workflow skill by the full path of its own install. It named `~`, which points at another copy when Glow Up is installed under `--home`.
+- The eval sandbox hides a Glow Up install in your own home from every test session. In the carry-over test's `both` setup, sessions had opened the tester's installed copy, so the eval page marks that setup's results in this release and the last.
+- An eval report leaves out a setup the run did not include. It used to print that setup as one that followed nothing.
 
 ## 0.3.1 (2026-12-16)
 

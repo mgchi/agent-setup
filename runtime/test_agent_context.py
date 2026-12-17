@@ -281,6 +281,14 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("Context workflow receipt", response["hookSpecificOutput"]["additionalContext"])
         self.assertIn("Waiting", brief_status(self.store, self.settings_path, self.cwd, "codex"))
 
+    def test_the_receipt_names_the_skill_in_the_home_it_was_installed_into(self) -> None:
+        home = self.root / "another-home"
+        with patch("agent_context.installed_cli", return_value=home / ".local/bin/glow-up"):
+            response = json.loads(hook(self.store, self.settings_path, self.event("UserPromptSubmit", prompt="Hello"), "claude"))
+        context = response["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(f"Load {home / '.claude/skills/context-workflow/SKILL.md'} once", context)
+        self.assertNotIn("~/.claude", context)
+
     def test_help_and_the_registration_hint_name_the_command(self) -> None:
         self.assertTrue(parser().format_usage().startswith("usage: glow-up "))
         self.assertIn("glow-up project add", brief_status(self.store, self.settings_path, self.root))

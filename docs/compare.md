@@ -27,11 +27,12 @@ Checked on 2026-12-16. Sources are at the end.
 - **Who can read it.** Built-in memory belongs to one client. Glow Up,
   claude-mem and Basic Memory serve several clients from one place.
 - **What decides a save.** Claude Code's memory lets the model judge what to
-  keep. Glow Up saves a line you wrote when it carries a standing word or
-  states a decision. In Glow Up's [carry-over test](../evals/README.md),
-  Claude Code's memory saved nothing for four of five reply-format
-  preferences, and Glow Up left standing lines unsaved when they had no
-  standing word.
+  keep. Glow Up lets the session keep a line you wrote: one that says it is
+  standing or decided can apply to every project, and any other stays in its
+  project in your words. In Glow Up's [carry-over test](../evals/README.md),
+  Claude Code's memory saved nothing for five of six reply-format
+  preferences, and Glow Up saved nothing for one rule worded as an
+  instruction for a task.
 - **What runs.** The built-in options need nothing extra. Glow Up installs
   hooks and a command. Nothing stays running between sessions, apart from a
   daily cleanup job on macOS. claude-mem runs a local worker with a web page,

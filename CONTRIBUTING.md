@@ -136,7 +136,7 @@ python3 evals/carryover.py selftest
 python3 evals/carryover.py run --max-total 4
 ```
 
-`run` starts 672 paid sessions, about $2 on `claude-haiku-5-5`. Run it after
+`run` starts 858 paid sessions, about $2.60 on `claude-haiku-5-5`. Run it after
 you change what a session saves or how saved lines load.
 
 `runtime/evaluate_context.py` is an older opt-in pilot. On six made-up

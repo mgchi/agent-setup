@@ -205,6 +205,13 @@ class CarryoverTests(unittest.TestCase):
         self.assertIn("wrong answers in built-in: 1 (C5 run 0)", text)
         self.assertNotIn("by task set", text)
 
+    def test_report_leaves_out_a_setup_the_run_did_not_include(self) -> None:
+        rows = [row("C1", arm, 0, outcome) for arm, outcome in (("built-in", "fail"), ("glow-up", "pass"))]
+        text = carryover.report(rows, list(carryover.ARMS))
+        self.assertIn("glow-up against built-in (1 task): wins 1 (C1), losses 0 (none)", text)
+        for absent in ("off", "both", "same-session"):
+            self.assertNotIn(absent, text)
+
     def test_report_splits_the_held_out_tasks_and_reads_the_same_session_setup_as_a_ceiling(self) -> None:
         passed = {("glow-up", "C1"), ("glow-up", "H1"), ("built-in", "H1"), ("built-in", "H3"),
                   ("same-session", "C1"), ("same-session", "H1"), ("same-session", "H3")}

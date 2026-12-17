@@ -1169,8 +1169,10 @@ def finish(store: Store, run_id: str) -> dict[str, object]:
 
 
 def context_message(result: Receipt) -> str:
+    # The install's own copy: under another home, ~ would name whatever release the user's home holds.
+    skill = installed_cli().parents[2] / ".claude/skills/context-workflow/SKILL.md"
     parts = [f"Context workflow receipt: {result.run_id}", result.instruction,
-             "Load ~/.claude/skills/context-workflow/SKILL.md once for commands and memory rules."]
+             f"Load {skill} once for commands and memory rules."]
     if result.packet:
         parts.append(result.packet.text)
     return "\n\n".join(parts)

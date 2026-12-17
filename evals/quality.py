@@ -42,6 +42,10 @@ STOP = threading.Event()
 CUT_OFF = "the client resumed a reply the network cut off"
 SPEND_LOCK = threading.Lock()
 SPENT = [0.0]
+USER_HOME = Path.home().resolve()
+# Where a Glow Up install sits under a home. One in the user's own home is another release with real memory behind it.
+INSTALLED = (".claude/skills", ".local/bin/glow-up", ".local/bin/agent-context", ".local/share/agent-context",
+             ".config/agent-context", "context")
 
 
 def rules_text() -> str:
@@ -112,13 +116,14 @@ def make_box(box: Path, task: dict, arm: str, home: Path | None, canary: str) ->
 
 
 def jail(scratch: Path, box: Path, arm: str, *, hidden: tuple[Path, ...] = (), own: tuple[Path, ...] = ()) -> list[str]:
-    """Hide the other sessions, the scratch home and this folder's answers from a session."""
+    """Hide the other sessions, the scratch home, this folder's answers and the user's own install from a session."""
     def paths(*items: Path) -> str:
         return " ".join('(subpath "{}")'.format(str(item).replace("\\", "\\\\").replace('"', '\\"')) for item in items)
 
     mine = [box, *own] + ([scratch / "home"] if arm == "glow-up" else [])
+    install = [USER_HOME / part for part in INSTALLED]
     profile = ("(version 1)(allow default)"
-               f"(deny file-read-data file-write* {paths(scratch, EVALS, *hidden)})"
+               f"(deny file-read-data file-write* {paths(scratch, EVALS, *hidden, *install)})"
                f"(allow file-read-data file-write* {paths(*mine)})")
     return ["sandbox-exec", "-p", profile]
 
@@ -353,6 +358,8 @@ def broken(row: dict) -> bool:
 
 def report(rows: list[dict], arms: list[str]) -> str:
     lines = []
+    # A setup with no sessions would read as one that passed nothing, and Glow Up beside it as a win.
+    arms = [arm for arm in arms if any(row["arm"] == arm for row in rows)]
     ids = list(dict.fromkeys(row["task"] for row in rows))
     group = {row["task"]: row["group"] for row in rows}
     cell: dict[tuple[str, str], list[dict]] = {}

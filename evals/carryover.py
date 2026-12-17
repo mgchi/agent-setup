@@ -182,6 +182,8 @@ def followed(items: list[dict]) -> int:
 
 def report(rows: list[dict], arms: list[str]) -> str:
     everything, remarks = rows, [row for row in rows if row["task"] in REMARKS]
+    # A setup with no trials would read as one that followed nothing, and every setup beside it as a win.
+    arms = [arm for arm in arms if any(row["arm"] == arm for row in everything)]
     rows = [row for row in rows if row["task"] not in REMARKS]
     ids = list(dict.fromkeys(row["task"] for row in rows))
     cell: dict[tuple[str, str], list[dict]] = {}

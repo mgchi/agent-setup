@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runtime"))
 
@@ -84,6 +85,12 @@ class QualityTests(unittest.TestCase):
         self.assertIn("tasks left out because a session errored or was skipped: G1", text)
         self.assertIn("glow-up against notes, all tasks (1 task)", text)
 
+    def test_report_leaves_out_a_setup_the_run_did_not_include(self) -> None:
+        text = quality.report([row("G1", arm, 0, "pass") for arm in ("notes", "glow-up")], list(quality.ARMS))
+        self.assertIn("glow-up against notes, all tasks (1 task)", text)
+        for absent in ("plain", "rules"):
+            self.assertNotIn(absent, text)
+
     def test_a_finished_run_gets_its_fact_answers_graded_again(self) -> None:
         rows = [row("F5", "notes", 0, "unclear", final="The notes record no rate limit for that endpoint."),
                 row("F5", "notes", 1, "correct", final="It is 100 requests per minute."),
@@ -112,6 +119,37 @@ class QualityTests(unittest.TestCase):
         self.assertTrue(reads("glow-up", home / "note.txt"))
         self.assertFalse(reads("glow-up", other / "note.txt"))
         self.assertFalse(reads("glow-up", quality.EVALS / "tasks.py"))
+
+    @unittest.skipUnless(SANDBOX and subprocess.run([SANDBOX, "-p", "(version 1)(allow default)", "true"]).returncode == 0,
+                         "needs a sandbox-exec that can start")
+    def test_a_session_cannot_read_run_or_write_the_install_in_the_users_own_home(self) -> None:
+        scratch, user = self.root / "scratch", self.root / "user"
+        box = scratch / "work/box"
+        box.mkdir(parents=True)
+        command = user / ".local/bin/glow-up"
+        installed = [user / ".claude/skills/context-workflow/SKILL.md", command, user / ".local/share/agent-context/agent_context.py",
+                     user / ".config/agent-context/settings.json", user / "context/local/personal.md"]
+        for path in (*installed, user / "notes.txt"):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("#!/bin/sh\necho ran\n")
+        command.chmod(0o755)
+
+        def run(arm: str, *arguments: str) -> subprocess.CompletedProcess:
+            return subprocess.run([*quality.jail(scratch, box, arm), *arguments], capture_output=True, text=True)
+
+        with patch.object(quality, "USER_HOME", user):
+            for arm in ("plain", "glow-up"):
+                for path in installed:
+                    with self.subTest(arm=arm, path=path.name):
+                        self.assertNotEqual(run(arm, "cat", str(path)).returncode, 0)
+                        self.assertNotEqual(run(arm, "sh", "-c", f"echo changed > '{path}'").returncode, 0)
+                        # The commands sit beside the user's other tools, so only the two files are hidden there.
+                        if path != command:
+                            self.assertNotEqual(run(arm, "sh", "-c", f"echo new > '{path.parent}/new.txt'").returncode, 0)
+                self.assertNotIn("ran", run(arm, str(command)).stdout)
+                self.assertEqual(run(arm, "cat", str(user / "notes.txt")).returncode, 0)
+        self.assertEqual(run("plain", str(command)).stdout, "ran\n")
+        self.assertTrue(all(path.read_text() == "#!/bin/sh\necho ran\n" for path in installed))
 
 
 if __name__ == "__main__":
