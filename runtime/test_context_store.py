@@ -147,6 +147,7 @@ class ContextTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.store.capture(Capture(run_id="test", prompt=line, scope="example"))
                 self.assertEqual(self.store.preference_candidates("test"), [line] if line in offered else [])
+                self.assertEqual(self.store.possible_statements("test"), [("preference", line)] if line in accepted else [])
                 if line in refused:
                     with self.assertRaisesRegex(ValueError, "explicit user directive"):
                         self.store.remember(self.memory(evidence=line))
@@ -161,6 +162,12 @@ class ContextTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.store.capture(Capture(run_id="test", prompt=line, scope="example"))
                 self.assertEqual(self.store.decision_candidates("test"), [line] if line in accepted else [])
+                self.assertEqual(self.store.possible_statements("test"), [])
+        aside = "Note for the record: the team decided releases go out on Thursdays."
+        self.store.capture(Capture(run_id="test", prompt=aside, scope="example"))
+        self.assertEqual((self.store.decision_candidates("test"), self.store.possible_statements("test")), ([], [("decision", aside)]))
+        self.assertTrue(self.store.remember(self.memory(key="release-day", kind="decision", scope="example",
+                                                        text="Releases go out on Thursdays.", evidence=aside)))
 
     def test_what_the_user_stated_leads_the_packet_and_untrusted_background_follows(self) -> None:
         decision = self.memory(key="editor", kind="decision", scope="example", text="Ship the editor this week.",

@@ -439,6 +439,21 @@ class WorkflowTests(unittest.TestCase):
         elsewhere.mkdir()
         self.assertNotIn("Priya Raman", self.store.load(elsewhere, "Who signs off a pricing change?").text)
 
+    def test_a_line_that_may_be_standing_is_offered_for_the_project_and_never_holds_up_the_stop(self) -> None:
+        line = "For branch names, always use the mg/ prefix."
+        self.store.settings.projects[0].advisers = False
+        save_model(self.settings_path, self.store.settings)
+        receipt = begin(self.store, self.settings_path, self.cwd, line, client="codex", session="session")
+        self.assertIn("may be meant for later sessions", receipt.instruction)
+        self.assertIn("about this task alone", receipt.instruction)
+        draft, _ = json.JSONDecoder().raw_decode(receipt.instruction, receipt.instruction.index('{"memories"'))
+        self.assertEqual([(item["kind"], item["scope"], item["evidence"]) for item in draft["memories"]], [("preference", "example", line)])
+        self.assertEqual(hook(self.store, self.settings_path, self.event("Stop", last_assistant_message="Noted."), "codex"), "")
+        self.assertTrue((Path(receipt.directory) / "checkpoint.json").exists())
+        firm = begin(self.store, self.settings_path, self.cwd, line + "\nAlways run the tests first.", client="codex", session="other")
+        self.assertNotIn("may be meant", firm.instruction)
+        self.assertEqual(firm.instruction.count('"evidence"'), 1)
+
     def test_a_saved_preference_reaches_a_new_session_ahead_of_the_untrusted_background(self) -> None:
         stated = "From now on, keep every reply under 40 words."
         self.store.settings.projects[0].advisers = False

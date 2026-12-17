@@ -598,13 +598,20 @@ def draft_hint(store: Store, run: Run) -> str:
     """The memory drafts for the prompt's lines that read as a standing preference, a fact to remember or a decision."""
     stated = [("preference", run.scope if remembered_fact(line) else "personal", line) for line in store.preference_candidates(run.run_id)]
     stated += [("decision", run.scope, line) for line in store.decision_candidates(run.run_id)]
+    target = "Checkpoint a --file holding" if run.providers else "Set the local file's checkpoint to"
+    lead_in, pruning = f"The prompt states something to keep. {target}", ""
+    if not stated:
+        # A standing word mid-line also fits a remark about this one task, so the agent decides and the stop never waits.
+        stated = [(kind, run.scope, line) for kind, line in store.possible_statements(run.run_id)]
+        lead_in = ("Part of the prompt may be meant for later sessions. Keep a line when it gives a rule or fact for future work, "
+                   f"and skip it when it is about this task alone. To keep any, {target.lower()}")
+        pruning = " dropping each entry you skip,"
     drafts = [{"key": "<short-name>", "kind": kind, "scope": scope, "text": "<the rule or fact in one sentence>", "evidence": line}
               for kind, scope, line in stated[:4] if "[REDACTED]" not in line]
     if not drafts:
         return ""
-    target = "Checkpoint a --file holding" if run.providers else "Set the local file's checkpoint to"
-    return (f" The prompt states something to keep. {target} " + json.dumps({"memories": drafts}) +
-            ", replacing each key and text and leaving each evidence line exactly as written.")
+    return (f" {lead_in} " + json.dumps({"memories": drafts}) +
+            f",{pruning} replacing each key and text and leaving each evidence line exactly as written.")
 
 
 def local_completion_instruction(store: Store, run: Run, directory: Path, settings_path: Path, *, reminder: bool = False) -> str:

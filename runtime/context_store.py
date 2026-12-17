@@ -675,6 +675,7 @@ _DECISION = re.compile(
     r"(?i)^" + _LEAD_IN + r"(?:(?:we|i|the team)(?: have| has|'ve)? (?:decided|agreed)\b|"
     r"(?:decision|approved decision|confirmed decision):|"
     r"(?:yes[, :]\s*)?(?:i approve|i accept|let's go with|let us go with)\b)")
+_DECISION_WORDS = re.compile(r"(?i)\b(?:we|i|the team)(?: have| has|'ve)? (?:decided|agreed)\b")
 
 
 def standing_request(line: str) -> bool:
@@ -704,8 +705,14 @@ def remembered_fact(line: str) -> bool:
     return bool(re.match(r"(?i)^" + _LEAD_IN + r"remember(?: that\b|:)(?! i prefer\b)", line.strip()))
 
 
+def decision_statement(line: str) -> bool:
+    """The line opens as a decision. The hooks offer a draft for it."""
+    return "?" not in line and bool(_DECISION.match(line.strip()))
+
+
 def decision_evidence(evidence: str) -> bool:
-    return "?" not in evidence and bool(_DECISION.match(evidence.strip()))
+    """A line the agent may save as a decision: it opens as one, or says who decided or agreed anywhere."""
+    return "?" not in evidence and bool(_DECISION.match(evidence.strip()) or _DECISION_WORDS.search(evidence))
 
 
 class FixableError(ValueError):
@@ -730,7 +737,7 @@ def validate_memory_capture(memory: Memory, capture: Capture) -> None:
                                   "Cite a whole line that says it is standing, with From now on, Always, Never, I prefer or Remember that.")
         if memory.kind == "decision" and not decision_evidence(memory.evidence):
             raise FixableError("A decision requires explicit user acceptance of the stated choice. "
-                                  "Cite a whole line that starts with We decided, The team decided, We agreed or Decision:.")
+                                  "Cite a whole line that says We decided, The team decided or We agreed, or starts with Decision:.")
     else:
         source = Path(memory.source).expanduser()
         if not source.is_absolute() or sensitive_path(str(source)) or linked_path(source):
@@ -957,7 +964,24 @@ class Store:
         if not capture:
             return []
         return [line for line in captured_user_text(capture).splitlines()
-                if 5 <= len(line) <= 500 and decision_evidence(line)][:10]
+                if 5 <= len(line) <= 500 and decision_statement(line)][:10]
+
+    def possible_statements(self, run_id: str) -> list[tuple[str, str]]:
+        """Lines with the words mid-line, as (kind, line). The agent may save one; the hooks only suggest it."""
+        capture = self.captured(run_id)
+        if not capture:
+            return []
+        user_text = captured_user_text(capture)
+        firm = set(self.preference_candidates(run_id) + self.decision_candidates(run_id))
+        found: list[tuple[str, str]] = []
+        for line in user_text.splitlines():
+            if not 5 <= len(line) <= 500 or line in firm:
+                continue
+            if preference_evidence(line, user_text):
+                found.append(("preference", line))
+            elif decision_evidence(line):
+                found.append(("decision", line))
+        return found[:4]
 
     def set_session(self, session: Session) -> None:
         with self.connection() as connection:
