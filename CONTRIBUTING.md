@@ -74,8 +74,9 @@ isolated installation:
 ## Releasing
 
 1. Set `VERSION` in `runtime/agent_context.py`.
-2. Add a `## <version> (<date>)` entry at the top of `CHANGELOG.md`. A test
-   fails until its version matches `VERSION`.
+2. Add a `## <version> (<date>)` entry at the top of `CHANGELOG.md`. Keep each
+   paragraph and list item on one line, because GitHub shows a release's line
+   breaks as written. Tests check the version and the line format.
 3. Merge, then tag that commit and push the tag:
 
 ```sh

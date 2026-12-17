@@ -78,3 +78,9 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("- ", notes.stdout)
         self.assertNotIn("## ", notes.stdout.replace("### ", ""))
         self.assertNotEqual(self.release_notes("v0.0.0").returncode, 0)
+
+    def test_release_notes_keep_each_paragraph_and_item_on_one_line(self) -> None:
+        # GitHub shows a release's line breaks as written, so a wrapped changelog line would break mid-sentence.
+        lines = self.release_notes(f"v{VERSION}").stdout.splitlines()
+        wrapped = [after for before, after in zip(lines, lines[1:]) if before.strip() and after.strip() and not after.startswith("- ")]
+        self.assertEqual(wrapped, [])

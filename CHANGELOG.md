@@ -1,52 +1,37 @@
 # Changelog
 
-Each release lists what changed for someone who uses Glow Up. `glow-up
---version` prints the release you have installed.
+Each release lists what changed for someone who uses Glow Up. `glow-up --version` prints the release you have installed.
 
 ## 0.2.0 (2026-12-16)
 
-The project is now named Glow Up. The command is `glow-up`, and
-`agent-context` still works. The repository moved to
-`github.com/mgchi/glow-up`, and the old address forwards to it.
+The project is now named Glow Up. The command is `glow-up`, and `agent-context` still works. The repository moved to `github.com/mgchi/glow-up`, and the old address forwards to it.
 
 ### Added
 
 - `glow-up update` pulls your clone and installs it in one step.
 - `glow-up --version` prints the release and the installed commit.
-- Registering a project saves it as trusted in Codex, so a session there
-  skips the "Trust this folder?" screen.
-- In a Conductor chat, a long Claude Code turn hands off to a fresh turn
-  before the turn cap ends it.
-- New projects start with context only. `--advisers on` turns advice on for a
-  project, and a `team:` line turns it on for one task.
-- Each project can set its own adviser models and effort. Adviser waits are
-  bounded and can resume, and `glow-up adviser stats` counts late replies.
-- `glow-up config show`, `set` and `reset` read and change operating settings,
-  with every value checked against its bounds.
+- Registering a project saves it as trusted in Codex, so a session there skips the "Trust this folder?" screen.
+- In a Conductor chat, a long Claude Code turn hands off to a fresh turn before the turn cap ends it.
+- New projects start with context only. `--advisers on` turns advice on for a project, and a `team:` line turns it on for one task.
+- Each project can set its own adviser models and effort. Adviser waits are bounded and can resume, and `glow-up adviser stats` counts late replies.
+- `glow-up config show`, `set` and `reset` read and change operating settings, with every value checked against its bounds.
 - A review can include committed files you select with `--repo-file`.
-- `glow-up migrate` removes an older workflow's hooks and instruction
-  sections, with backups and a restore.
+- `glow-up migrate` removes an older workflow's hooks and instruction sections, with backups and a restore.
 - Local adapters let the agent run a pinned helper script you already trust.
-- The optional source refresh reports its health in `glow-up status`, catches
-  up on missed days in bounded steps, and keeps earlier notes when a source
-  fails.
-- Pages under `docs/` answer four common questions and compare Glow Up with
-  other memory options.
+- The optional source refresh reports its health in `glow-up status`, catches up on missed days in bounded steps, and keeps earlier notes when a source fails.
+- Pages under `docs/` answer four common questions and compare Glow Up with other memory options.
 
 ### Changed
 
-- Adviser defaults are `claude-fable-5-2` and `gpt-6.3-astra`. A new
-  installation follows later defaults on update.
-- A turn with nothing to save needs no command: the stop hook closes its run.
-  Background task notices open no run.
+- Adviser defaults are `claude-fable-5-2` and `gpt-6.3-astra`. A new installation follows later defaults on update.
+- A turn with nothing to save needs no command: the stop hook closes its run. Background task notices open no run.
 - The README is shorter, and the reference moved to pages under `docs/`.
 
 ### Fixed
 
 - Prompt lines after an unclosed tag are kept.
 - A file named in written text is no longer treated as an attachment.
-- An oversize digest file is trimmed in one bounded pass, and only as far as
-  needed.
+- An oversize digest file is trimmed in one bounded pass, and only as far as needed.
 - A new session's briefing is sent once.
 - Retired topic files leave automatic retrieval.
 
