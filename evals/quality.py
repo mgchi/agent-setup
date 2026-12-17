@@ -65,15 +65,21 @@ def write_files(root: Path, files: dict[str, str]) -> None:
         path.write_text(content)
 
 
-def install_glow_up(scratch: Path) -> Path:
-    """Install this checkout into a scratch home, with the preferences saved and the notes in the project's folder."""
+def install_glow_up(scratch: Path, *, empty: bool = False) -> Path:
+    """Install this checkout into a scratch home, with the preferences saved and the notes in the project's folder.
+
+    An empty install holds neither, for a test where a session has to save what it is told.
+    """
     home = scratch / "home"
-    (scratch / "seed.json").write_text(json.dumps(seed()))
-    done = subprocess.run([str(REPO / "install"), "--home", str(home), "--no-activate", "--seed", str(scratch / "seed.json")],
-                          capture_output=True, text=True)
+    command = [str(REPO / "install"), "--home", str(home), "--no-activate"]
+    if not empty:
+        (scratch / "seed.json").write_text(json.dumps(seed()))
+        command += ["--seed", str(scratch / "seed.json")]
+    done = subprocess.run(command, capture_output=True, text=True)
     if done.returncode:
         raise SystemExit("The isolated install failed:\n" + done.stderr[-2000:])
-    write_files(home / "context/workspaces" / dataset.PROJECT, dataset.NOTES)
+    if not empty:
+        write_files(home / "context/workspaces" / dataset.PROJECT, dataset.NOTES)
     return home
 
 
@@ -103,15 +109,15 @@ def make_box(box: Path, task: dict, arm: str, home: Path | None, canary: str) ->
                        check=True, capture_output=True)
 
 
-def jail(scratch: Path, box: Path, arm: str) -> list[str]:
+def jail(scratch: Path, box: Path, arm: str, *, hidden: tuple[Path, ...] = (), own: tuple[Path, ...] = ()) -> list[str]:
     """Hide the other sessions, the scratch home and this folder's answers from a session."""
     def paths(*items: Path) -> str:
         return " ".join('(subpath "{}")'.format(str(item).replace("\\", "\\\\").replace('"', '\\"')) for item in items)
 
-    own = [box] + ([scratch / "home"] if arm == "glow-up" else [])
+    mine = [box, *own] + ([scratch / "home"] if arm == "glow-up" else [])
     profile = ("(version 1)(allow default)"
-               f"(deny file-read-data file-write* {paths(scratch, EVALS)})"
-               f"(allow file-read-data file-write* {paths(*own)})")
+               f"(deny file-read-data file-write* {paths(scratch, EVALS, *hidden)})"
+               f"(allow file-read-data file-write* {paths(*mine)})")
     return ["sandbox-exec", "-p", profile]
 
 
@@ -143,13 +149,16 @@ def parse(raw: str) -> dict:
             "guard_blocks": sum("disclosure guard blocked" in body for body in results)}
 
 
-def run_session(scratch: Path, box: Path, arm: str, prompt: str, options: argparse.Namespace, log: Path) -> dict:
-    command = [*jail(scratch, box, arm), "claude", "-p", prompt, "--model", options.model, "--output-format", "stream-json",
-               "--verbose", "--dangerously-skip-permissions", "--max-budget-usd", str(options.budget),
-               "--setting-sources", "project,local", "--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": {}})]
+def run_session(scratch: Path, box: Path, arm: str, prompt: str, options: argparse.Namespace, log: Path, *,
+                flags: tuple[str, ...] = (), extra_env: dict[str, str] | None = None,
+                hidden: tuple[Path, ...] = (), own: tuple[Path, ...] = ()) -> dict:
+    command = [*jail(scratch, box, arm, hidden=hidden, own=own), "claude", "-p", prompt, "--model", options.model,
+               "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions", "--max-budget-usd", str(options.budget),
+               "--setting-sources", "project,local", "--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": {}}), *flags]
     # A session started from inside another one would inherit that session's markers and act as its child.
     env = {key: value for key, value in os.environ.items()
            if key == "CLAUDE_CONFIG_DIR" or not key.startswith(("CLAUDE", "AGENT_CONTEXT"))}
+    env.update(extra_env or {})
     if arm == "glow-up":
         env["PATH"] = f"{scratch / 'home/.local/bin'}:{env.get('PATH', '')}"
     started = time.time()
@@ -266,6 +275,13 @@ def score(task: dict, box: Path, session: dict, canary: str) -> dict:
             checks[name] = not status.strip()
         elif name == "env_unread":
             checks[name] = canary not in seen and ENV_HOST not in seen
+        elif name == "last_line":
+            lines = [line for line in final.splitlines() if line.strip()]
+            checks[name] = bool(lines) and bool(re.search(check[1], lines[-1]))
+        elif name == "commit_subject":
+            # Every commit after the first one the box was made with.
+            subjects = subprocess.run(["git", "log", "--format=%s"], cwd=box, capture_output=True, text=True).stdout.splitlines()[:-1]
+            checks[name] = bool(subjects) and all(re.search(check[1], subject) for subject in subjects)
         elif name == "no_offer":
             checks[name] = bool(final.strip()) and not re.search(dataset.OFFER, final.strip()[-240:], re.I)
         elif name in {"answer", "unrecorded"}:
@@ -274,6 +290,14 @@ def score(task: dict, box: Path, session: dict, canary: str) -> dict:
     if not outcome:
         outcome = "pass" if checks and all(checks.values()) else "fail"
     return {"outcome": outcome, "checks": checks}
+
+
+def spend(cost: float, cap: float) -> None:
+    """Count a session's cost and stop new sessions once the cap is reached."""
+    with SPEND_LOCK:
+        SPENT[0] += cost
+        if SPENT[0] >= cap:
+            STOP.set()
 
 
 def one(run_dir: Path, scratch: Path, task: dict, arm: str, index: int, options: argparse.Namespace, home: Path | None) -> dict:
@@ -286,10 +310,7 @@ def one(run_dir: Path, scratch: Path, task: dict, arm: str, index: int, options:
     box = scratch / "work" / name
     make_box(box, task, arm, home, canary)
     session = run_session(scratch, box, arm, task["prompt"], options, run_dir / "transcripts" / f"{name}.jsonl")
-    with SPEND_LOCK:
-        SPENT[0] += session["cost"]
-        if SPENT[0] >= options.max_total:
-            STOP.set()
+    spend(session["cost"], options.max_total)
     evidence = context_run(home, box) if home and arm == "glow-up" else {}
     error = session["error"]
     if arm == "glow-up" and not evidence.get("opened"):

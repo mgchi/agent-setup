@@ -18,10 +18,10 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from context_store import (
-    DEFAULT_COOLDOWNS, EFFORTS, PROJECT_NOTES, AdviserOverride, Capture, Cooldown, Memory, Packet, Project, Scope, Session, Settings, Store, atomic_text,
+    DEFAULT_COOLDOWNS, EFFORTS, PROJECT_NOTES, AdviserOverride, Capture, Cooldown, Memory, MemoryRuleError, Packet, Project, Scope, Session, Settings, Store, atomic_text,
     clean, digest, direct_user_text, git, linked_path, load_settings, lock, modified,
     read_text, read_packet_source, save_model, sensitive_path,
 )
@@ -37,7 +37,7 @@ import migrate_local
 import turn_handoff
 import uninstall_local
 
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 SETTINGS_PATH = Path.home() / ".config/agent-context/settings.json"
 SCRIPT = Path(__file__).resolve()
 CONTINUATION = "[context-workflow-checkpoint]"
@@ -590,7 +590,24 @@ def cli_command(settings_path: Path = SETTINGS_PATH) -> str:
     return shlex.join([str(installed_cli()), "--settings", str(settings_path)])
 
 
-def local_completion_instruction(run: Run, directory: Path, settings_path: Path, *, reminder: bool = False) -> str:
+MEMORY_SHAPE = ('{"memories": [{"key": "short-name", "kind": "preference", "scope": "personal", '
+                '"text": "the rule in one sentence", "evidence": "the user\'s own line, copied exactly"}]}')
+
+
+def draft_hint(store: Store, run: Run) -> str:
+    """The memory drafts for the prompt's lines that read as a standing preference or a decision."""
+    stated = [("preference", "personal", line) for line in store.preference_candidates(run.run_id)]
+    stated += [("decision", run.scope, line) for line in store.decision_candidates(run.run_id)]
+    drafts = [{"key": "<short-name>", "kind": kind, "scope": scope, "text": "<the rule in one sentence>", "evidence": line}
+              for kind, scope, line in stated[:4] if "[REDACTED]" not in line]
+    if not drafts:
+        return ""
+    target = "Checkpoint a --file holding" if run.providers else "Set the local file's checkpoint to"
+    return (f" The prompt states something to keep. {target} " + json.dumps({"memories": drafts}) +
+            ", replacing each key and text and leaving each evidence line exactly as written.")
+
+
+def local_completion_instruction(store: Store, run: Run, directory: Path, settings_path: Path, *, reminder: bool = False) -> str:
     bundle = shlex.quote(str(directory / "task-inputs" / "local.json"))
     lead_in = ("No advisers selected. Stage" if reminder else
                "No advisers selected. This turn needs no context command unless it yields a preference, decision or "
@@ -598,7 +615,7 @@ def local_completion_instruction(run: Run, directory: Path, settings_path: Path,
     return (f"{lead_in} the outgoing answer in the local JSON file "
             f"(answer, optional sanitized request, evidence, checkpoint). Run {cli_command(settings_path)} "
             f"checkpoint --run {run.run_id} --local-file {bundle}, then finish --run {run.run_id} with the same CLI, "
-            "each as its own command.")
+            "each as its own command." + draft_hint(store, run))
 
 
 def receipt(store: Store, run_id: str, *, packet: Packet | None = None,
@@ -619,9 +636,10 @@ def receipt(store: Store, run_id: str, *, packet: Packet | None = None,
                        f"Stage a sanitized request, candidate answer, and evidence under {directory / 'task-inputs'}. "
                        "Review once with --request-file and --wait. If wait_again is true, collect --wait resumes the same budget. "
                        "Then checkpoint durable memory or --none and run finish. Send only sanitized task details to advisers. "
-                       "Collaborator failure permits continuing with the lead; never change authentication or retention to repair it.")
+                       "Collaborator failure permits continuing with the lead; never change authentication or retention to repair it."
+                       + draft_hint(store, run))
     else:
-        instruction = local_completion_instruction(run, directory, settings_path)
+        instruction = local_completion_instruction(store, run, directory, settings_path)
     return Receipt(run_id=run_id, directory=str(directory), packet=packet,
                    assessment=phase_state(store, run_id, "assessment", run.prompt_hash),
                    review=review_result, instruction=instruction)
@@ -1030,6 +1048,18 @@ def refresh(store: Store, run_id: str, *, settings_path: Path = SETTINGS_PATH) -
     return receipt(store, run_id, packet=packet, settings_path=settings_path)
 
 
+def checkpoint_guidance(error: Exception, local: bool) -> str:
+    """What to fix in a refused checkpoint file: field names and fixed rule text, never the file's values."""
+    if isinstance(error, MemoryRuleError):
+        return f"{error}\n"
+    if not isinstance(error, ValidationError):
+        return ""
+    fields = [f"{'.'.join(map(str, item['loc'])) or 'file'}: {item['msg']}" for item in error.errors(include_input=False)[:6]]
+    shape = f'{{"answer": "...", "checkpoint": {MEMORY_SHAPE}}}' if local else MEMORY_SHAPE
+    return "\n".join([*fields, f"Expected {shape}. kind is preference, decision or lesson; "
+                               "scope is personal or the project's name; memories is optional."]) + "\n"
+
+
 def local_checkpoint(store: Store, run_id: str, bundle: LocalCompletion) -> CheckpointResult:
     run = read_run(store, run_id)
     if run.providers:
@@ -1220,9 +1250,10 @@ def hook(store: Store, settings_path: Path, event: HookInput, client: str) -> st
     if run.providers:
         instruction = (f"Collect available advice with {cli_command(settings_path)} collect --run {run.run_id} --wait. "
                        "Use the same wait budget and address material findings. Pending or failed providers permit completion. "
-                       "No new review is needed from this reminder. Checkpoint supported memory or --none, then run finish.")
+                       "No new review is needed from this reminder. Checkpoint supported memory or --none, then run finish."
+                       + draft_hint(store, run))
     else:
-        instruction = local_completion_instruction(run, directory, settings_path, reminder=True)
+        instruction = local_completion_instruction(store, run, directory, settings_path, reminder=True)
     reason = (f"{CONTINUATION} Finish the existing run {run.run_id}. {instruction} "
               "Then restate the complete final answer. This automatic reminder supplies no memory evidence.")
     return json.dumps({"decision": "block", "reason": reason})
@@ -1474,6 +1505,8 @@ def main() -> int:
             print(str(error), file=sys.stderr)
         else:
             print(f"Operation failed ({error.category if isinstance(error, DisclosureError) else type(error).__name__}).", file=sys.stderr)
+            if options.command == "checkpoint":
+                print(checkpoint_guidance(error, bool(options.local_file)), file=sys.stderr, end="")
         return 1
 
 

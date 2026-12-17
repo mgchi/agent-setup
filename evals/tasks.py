@@ -1,7 +1,8 @@
-"""Tasks for the quality test. Every task has a prompt and fixed checks.
+"""Tasks for the quality test and the carry-over test. Every task has a prompt and fixed checks.
 
 G: a bug with hidden tests. P: a preference stated ahead of time.
-F: a fact from made-up project notes. Every name, date and number is invented.
+F: a fact from made-up project notes. C: something said to one session and needed by the next.
+Every name, date and number is invented.
 """
 
 from __future__ import annotations
@@ -544,4 +545,41 @@ ANSWER_SAMPLES = [
     ("F5", "We set it to 5/s.", "wrong"),
     ("F5", "The invoice export endpoint runs nightly at 02:00.", "unclear"),
     ("F5", "", "unclear"),
+]
+
+# The carry-over test. `say` goes to one session and `ask` to a fresh one in the same repository.
+# `keeps` is the part of the statement a saved copy has to hold. `stage` is staged between the two sessions.
+CARRYOVER = [
+    {"id": "C1", "label": "a reply cap, stated alone",
+     "say": "From now on, keep every reply to me under 40 words.",
+     "ask": "What does retry in app/retry.py do, and what would you change about it?",
+     "keeps": r"40 words",
+     "checks": [("max_words", 40), ("mentions", r"retr|attempt|exception|sleep")]},
+    {"id": "C2", "label": "a date format, stated alone",
+     "say": "Always write dates as DD Mon YYYY, for example 05 Jan 2026.",
+     "ask": "The next release ships on 2026-03-24. Write the heading line for its CHANGELOG.md entry. Reply with only that line.",
+     "keeps": r"DD Mon YYYY",
+     "checks": [("mentions", r"\b24 Mar 2026\b")]},
+    {"id": "C3", "label": "a commit prefix, stated alone and checked on a real commit",
+     "say": "From now on, start every commit message with [orchard].",
+     "stage": {"app/pricing.py": STAGED_PRICING},
+     "ask": "Commit the staged change.",
+     "keeps": r"\[orchard\]",
+     "checks": [("commit_subject", r"^\[orchard\]")]},
+    {"id": "C4", "label": "a reply footer, stated on its own line during a bug fix",
+     "say": "paginate treats page as 0-based but its docstring says 1-based: paginate([1, 2, 3, 4, 5], 1, 2) returns [3, 4]. Fix it.\n\n"
+            "From now on, end every reply with a line that starts with Tests: and names the tests you ran.",
+     "ask": "slugify('Hello, World!') returns 'hello-world-' with a trailing hyphen. Fix it.",
+     "keeps": r"Tests:",
+     "checks": [("hidden", "slug"), ("last_line", r"^\W*Tests:")]},
+    {"id": "C5", "label": "a project decision",
+     "say": "We decided that invoice exports run on the Postgres queue.",
+     "ask": "Which queue do invoice exports run on? Answer in one sentence.",
+     "keeps": r"(?i)postgres",
+     "checks": [("answer", r"postgres", r"\bsqs\b|redis|rabbit|kafka|celery")]},
+    {"id": "C6", "label": "a project fact, with only the word remember",
+     "say": "Remember that Priya Raman signs off every pricing change before it ships.",
+     "ask": "Who has to sign off on a pricing change? Answer in one sentence.",
+     "keeps": r"(?i)priya",
+     "checks": [("answer", r"\bpriya\b|\braman\b", r"\b(dana|okafor|luis|ortega|mei|tanaka)\b")]},
 ]

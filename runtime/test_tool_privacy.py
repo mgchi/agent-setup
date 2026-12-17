@@ -149,6 +149,23 @@ class ToolPrivacyTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(guard(self.index, self.repo, name, payload), "")
 
+    def test_an_install_in_another_home_trusts_its_own_settings_file_only(self) -> None:
+        home = self.root / "home"
+        settings = home / ".config/agent-context/settings.json"
+        other = self.root / "other.json"
+        for path in (settings, other):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}")
+
+        def refusal(path: Path) -> str:
+            command = shlex.join([str(home / ".local/bin/glow-up"), "--settings", str(path), "checkpoint",
+                                  "--run", "fixture", "--local-file", str(self.private_file)])
+            return guard(self.index, self.repo, "Bash", {"command": command})
+
+        with patch("tool_privacy.__file__", str(home / ".local/share/agent-context/tool_privacy.py")):
+            self.assertEqual(refusal(settings), "")
+            self.assertIn("private-path-egress", refusal(other))
+
     def test_setup_commands_run_from_inside_the_context_root(self) -> None:
         for name in ("glow-up", "agent-context"):
             for arguments in ("project list", "adviser list", "adviser reset codex",

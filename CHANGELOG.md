@@ -2,6 +2,17 @@
 
 Each release lists what changed for someone who uses Glow Up. `glow-up --version` prints the release you have installed.
 
+## 0.3.1 (2026-12-16)
+
+### Fixed
+
+- A session can now save what you tell it. When your prompt states a standing preference or a decision, the session is handed the file to fill in, and a refused save names the field or the rule to fix. Until now no session was shown that format.
+- An install made with `./install --home` accepts its own save command. The privacy guard used to refuse it.
+
+### Added
+
+- A carry-over test under `evals/` tells one session a preference, a decision or a fact, then checks that a fresh session follows it. `evals/README.md` has the method and the latest result.
+
 ## 0.3.0 (2026-12-16)
 
 ### Added

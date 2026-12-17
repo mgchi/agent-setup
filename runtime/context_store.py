@@ -685,29 +685,35 @@ def decision_evidence(evidence: str) -> bool:
     ))
 
 
+class MemoryRuleError(ValueError):
+    """A memory draft broke a rule its author can fix. Every message is fixed text, safe to show."""
+
+
 def validate_memory_capture(memory: Memory, capture: Capture) -> None:
     if "[REDACTED]" in clean(memory.text + memory.evidence + memory.source, 6000):
-        raise ValueError("Memory containing credentials cannot be retained.")
+        raise MemoryRuleError("Memory containing credentials cannot be retained.")
     if memory.run_id != capture.run_id:
-        raise ValueError("Memory must match its captured run.")
+        raise MemoryRuleError("Memory must match its captured run.")
     if memory.scope != "personal" and memory.scope != capture.scope:
-        raise ValueError("A capture can create only personal memory or memory for its own project.")
+        raise MemoryRuleError("A capture can create only personal memory or memory for its own project.")
     if memory.kind in {"preference", "decision"}:
         if memory.source != f"session:{memory.run_id}":
-            raise ValueError("User statements must cite their captured session.")
+            raise MemoryRuleError("User statements must cite their captured session.")
         user_text = captured_user_text(capture)
         if memory.evidence not in user_text:
-            raise ValueError("Evidence must be literal, unquoted text from the captured user prompt.")
+            raise MemoryRuleError("Evidence must be literal, unquoted text from the captured user prompt.")
         if memory.kind == "preference" and not (capture.preference_import or preference_evidence(memory.evidence, user_text)):
-            raise ValueError("A preference requires an explicit user directive.")
+            raise MemoryRuleError("A preference requires an explicit user directive. "
+                                  "Cite a whole line that starts with From now on, Always, Never or I prefer.")
         if memory.kind == "decision" and not decision_evidence(memory.evidence):
-            raise ValueError("A decision requires explicit user acceptance of the stated choice.")
+            raise MemoryRuleError("A decision requires explicit user acceptance of the stated choice. "
+                                  "Cite a whole line that starts with We decided, I decided or Decision:.")
     else:
         source = Path(memory.source).expanduser()
         if not source.is_absolute() or sensitive_path(str(source)) or linked_path(source):
-            raise ValueError("A lesson requires a readable evidence file.")
+            raise MemoryRuleError("A lesson requires a readable evidence file.")
         if memory.evidence not in read_text(source, 80000):
-            raise ValueError("A lesson's evidence must appear in its cited file.")
+            raise MemoryRuleError("A lesson's evidence must appear in its cited file.")
 
 
 def persist_memories(connection: sqlite3.Connection, memories: list[Memory], max_memory: int) -> list[bool]:
@@ -829,7 +835,7 @@ class Store:
     def validate_memory(self, memory: Memory) -> None:
         capture = self.captured(memory.run_id)
         if not capture:
-            raise ValueError("Memory requires a recent captured user prompt for this run.")
+            raise MemoryRuleError("Memory requires a recent captured user prompt for this run.")
         validate_memory_capture(memory, capture)
 
     def remember(self, memory: Memory) -> bool:

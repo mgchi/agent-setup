@@ -360,6 +360,71 @@ class WorkflowTests(unittest.TestCase):
         self.spawner.assert_not_called()
         self.assertEqual(hook(self.store, self.settings_path, self.event("Stop"), "codex"), "")
 
+    def test_a_stated_preference_comes_with_a_draft_the_checkpoint_accepts(self) -> None:
+        stated = "From now on, keep every reply under 40 words."
+        self.store.settings.projects[0].advisers = False
+        save_model(self.settings_path, self.store.settings)
+        receipt = begin(self.store, self.settings_path, self.cwd, "Fix the date parser.\n" + stated, client="codex", session="session")
+        reminder = json.loads(hook(self.store, self.settings_path, self.event("Stop"), "codex"))["reason"]
+        for text in (receipt.instruction, reminder):
+            draft, _ = json.JSONDecoder().raw_decode(text, text.index('{"memories"'))
+            self.assertEqual([(item["kind"], item["scope"], item["evidence"]) for item in draft["memories"]],
+                             [("preference", "personal", stated)])
+        with self.assertRaises(ValueError):
+            local_checkpoint(self.store, receipt.run_id, LocalCompletion(answer="Noted.", checkpoint=CheckpointInput.model_validate(draft)))
+        memory = MemoryDraft(**{**draft["memories"][0], "key": "short-replies", "text": "Keep replies under 40 words."})
+        local_checkpoint(self.store, receipt.run_id, LocalCompletion(answer="Noted.", checkpoint=CheckpointInput(memories=[memory])))
+        self.assertIn("Keep replies under 40 words.", self.store.load(self.cwd, "Rename a function.").text)
+        quiet = begin(self.store, self.settings_path, self.cwd, "Fix the date parser.", client="codex", session="other")
+        self.assertNotIn("memories", quiet.instruction)
+
+    def test_a_stated_decision_drafts_for_the_project_with_or_without_advisers(self) -> None:
+        stated = "We decided that invoice exports run on the Postgres queue."
+        for advisers, session in ((False, "alone"), (True, "advised")):
+            self.store.settings.projects[0].advisers = advisers
+            receipt = begin(self.store, self.settings_path, self.cwd, stated, client="codex", session=session)
+            self.assertEqual(bool(read_run(self.store, receipt.run_id).providers), advisers)
+            draft, _ = json.JSONDecoder().raw_decode(receipt.instruction, receipt.instruction.index('{"memories"'))
+            self.assertEqual([(item["kind"], item["scope"], item["evidence"]) for item in draft["memories"]],
+                             [("decision", "example", stated)])
+            draft["memories"][0].update(key="export-queue", text="Invoice exports run on the Postgres queue.")
+            self.assertEqual(checkpoint(self.store, receipt.run_id, CheckpointInput.model_validate(draft)).memory_keys, ["export-queue"])
+
+    def test_a_refused_checkpoint_says_what_to_fix_without_repeating_the_file(self) -> None:
+        stated = "Please keep replies short."
+        self.store.settings.projects[0].advisers = False
+        save_model(self.settings_path, self.store.settings)
+        receipt = begin(self.store, self.settings_path, self.cwd, stated, client="codex", session="session")
+        bundle = Path(receipt.directory) / "task-inputs/local.json"
+        args = ["glow-up", "--settings", str(self.settings_path), "checkpoint", "--run", receipt.run_id, "--local-file", str(bundle)]
+
+        def refusal(content: dict) -> str:
+            atomic_text(bundle, json.dumps(content))
+            with patch.object(sys, "argv", args), contextlib.redirect_stderr(io.StringIO()) as said:
+                self.assertEqual(main(), 1)
+            return said.getvalue()
+
+        shape = refusal({"answer": "Noted.", "checkpoint": "Keep replies short."})
+        self.assertIn("checkpoint:", shape)
+        self.assertIn('"memories"', shape)
+        self.assertNotIn("Keep replies short", shape)
+        draft = {"key": "short-replies", "kind": "preference", "scope": "personal", "text": "Keep replies short.", "evidence": stated}
+        self.assertIn("explicit user directive", refusal({"answer": "Noted.", "checkpoint": {"memories": [draft]}}))
+        args[-2] = "--file"
+        alone = refusal({"memories": "Keep replies short."})
+        self.assertIn("memories:", alone)
+        self.assertNotIn('"answer"', alone)
+        self.assertFalse((Path(receipt.directory) / "checkpoint.json").exists())
+
+    def test_the_skill_example_for_keeping_a_preference_is_a_file_the_checkpoint_accepts(self) -> None:
+        skill = (Path(__file__).parent / "templates/workflow-skill.md").read_text()
+        example, _ = json.JSONDecoder().raw_decode(skill, skill.index('{"answer":"Noted."'))
+        draft = LocalCompletion.model_validate(example).checkpoint.memories[0]
+        self.store.settings.projects[0].advisers = False
+        run_id = self.start(draft.evidence)
+        local_checkpoint(self.store, run_id, LocalCompletion.model_validate(example))
+        self.assertIn(draft.text, self.store.load(self.cwd, "Rename a function.").text)
+
     def test_local_completion_screens_full_inputs_before_any_write(self) -> None:
         token = "sk-" + "b" * 30
         on = self.start()

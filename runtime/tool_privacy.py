@@ -37,11 +37,16 @@ def denial(category: str) -> str:
 COMMANDS = ('glow-up', 'agent-context')
 
 
-def installed_bin() -> Path:
+def installed_home() -> Path:
+    """The home folder this runtime was installed into, which `./install --home` can set apart from the user's own."""
     runtime = Path(__file__).resolve().parent
     if runtime.parts[-3:] == ('.local', 'share', 'agent-context'):
-        return runtime.parents[1] / 'bin'
-    return Path.home() / '.local/bin'
+        return runtime.parents[2]
+    return Path.home()
+
+
+def installed_bin() -> Path:
+    return installed_home() / '.local/bin'
 
 
 def installed_cli() -> Path:
@@ -172,7 +177,7 @@ def private_command(command: str, cwd: Path, index: DisclosureIndex) -> bool:
             else:
                 settings = path_at(words[offset].split('=', 1)[1], cwd)
                 offset += 1
-            canonical = Path.home() / '.config/agent-context/settings.json'
+            canonical = installed_home() / '.config/agent-context/settings.json'
             if linked(settings) or settings.resolve() != canonical.resolve():
                 return False
         if len(words) <= offset or words[offset] not in {'load', 'status', 'collect', 'checkpoint', 'refresh', 'finish', 'privacy', 'cleanup', 'cooldown', 'forget', 'review', 'begin', 'project', 'adapter', 'adviser', 'config'}:

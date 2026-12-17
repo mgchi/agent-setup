@@ -54,6 +54,12 @@ one JSON file under the run's `task-inputs/` folder. Only `answer` is required:
 {"answer": "The sample export passed.", "evidence": "The exported file contained both fixture records."}
 ```
 
+A file that also saves a preference:
+
+```json
+{"answer": "Noted.", "checkpoint": {"memories": [{"key": "short-replies", "kind": "preference", "scope": "personal", "text": "Keep replies under 40 words.", "evidence": "From now on, keep replies under 40 words."}]}}
+```
+
 Then it runs:
 
 ```sh
@@ -63,8 +69,18 @@ glow-up finish --run <id>
 
 The checkpoint screens the task, answer and evidence on your computer and
 calls no model. Add `request` with a sanitized task if the original was
-withheld. Add a `checkpoint` object to save memory entries or a note. The
-agent deletes the input file after the checkpoint succeeds.
+withheld. The agent deletes the input file after the checkpoint succeeds.
+
+In a memory entry, `kind` is `preference`, `decision` or `lesson`, and `scope`
+is `personal` or the project's name. The evidence for a preference or a
+decision is one whole line you wrote. A preference line starts with From now
+on, Always, Never or I prefer. A decision line starts with We decided, I
+decided or Decision:. A lesson names a file that holds its evidence in
+`source`.
+
+When your prompt holds such a line, the receipt and the stop hook hand the
+agent the entry with your line filled in. A refused checkpoint names the field
+or the rule to fix, and it never repeats the file's values.
 
 `--local-file` works only for a run with no advisers. A run with advisers
 uses `--file <file>`, where the file holds the memory entries and the note.
