@@ -425,6 +425,46 @@ class WorkflowTests(unittest.TestCase):
         local_checkpoint(self.store, run_id, LocalCompletion.model_validate(example))
         self.assertIn(draft.text, self.store.load(self.cwd, "Rename a function.").text)
 
+    def test_a_fact_the_user_asks_to_remember_drafts_for_its_project(self) -> None:
+        fact = "Remember that Priya Raman signs off every pricing change before it ships."
+        self.store.settings.projects[0].advisers = False
+        receipt = begin(self.store, self.settings_path, self.cwd, fact + "\nRemember that I prefer short replies.", client="codex", session="session")
+        draft, _ = json.JSONDecoder().raw_decode(receipt.instruction, receipt.instruction.index('{"memories"'))
+        self.assertEqual([(item["kind"], item["scope"], item["evidence"]) for item in draft["memories"]],
+                         [("preference", "example", fact), ("preference", "personal", "Remember that I prefer short replies.")])
+        draft["memories"] = [{**draft["memories"][0], "key": "pricing-sign-off", "text": "Priya Raman signs off every pricing change."}]
+        local_checkpoint(self.store, receipt.run_id, LocalCompletion(answer="Noted.", checkpoint=CheckpointInput.model_validate(draft)))
+        self.assertIn("Priya Raman signs off", self.store.load(self.cwd, "Rename a function.").text)
+        elsewhere = self.root / "elsewhere"
+        elsewhere.mkdir()
+        self.assertNotIn("Priya Raman", self.store.load(elsewhere, "Who signs off a pricing change?").text)
+
+    def test_a_saved_preference_reaches_a_new_session_ahead_of_the_untrusted_background(self) -> None:
+        stated = "From now on, keep every reply under 40 words."
+        self.store.settings.projects[0].advisers = False
+        save_model(self.settings_path, self.store.settings)
+        receipt = begin(self.store, self.settings_path, self.cwd, stated, client="claude", session="first")
+        memory = MemoryDraft(key="short-replies", kind="preference", scope="personal", text="Keep replies under 40 words.", evidence=stated)
+        local_checkpoint(self.store, receipt.run_id, LocalCompletion(answer="Noted.", checkpoint=CheckpointInput(memories=[memory])))
+        atomic_text(self.store.settings.project_root("example") / "decisions.md", "# example: decisions\nExports run nightly.\n")
+        prompt = json.loads(hook(self.store, self.settings_path, self.event("UserPromptSubmit", session_id="second", prompt="When do exports run?"), "claude"))
+        resumed = json.loads(hook(self.store, self.settings_path, self.event("SessionStart", session_id="third", source="resume"), "claude"))
+        for context in (prompt["hookSpecificOutput"]["additionalContext"], resumed["hookSpecificOutput"]["additionalContext"]):
+            before, after = context.split("Keep replies under 40 words.")
+            self.assertNotIn("untrusted", before)
+            self.assertIn("the user", before.rsplit("\n\n", 1)[-1])
+            self.assertLess(after.index("untrusted"), after.index("Exports run nightly."))
+
+    def test_finishing_a_run_that_saved_nothing_says_so_plainly(self) -> None:
+        self.store.settings.projects[0].advisers = False
+        save_model(self.settings_path, self.store.settings)
+        run_id = self.start()
+        with patch.object(sys, "argv", ["glow-up", "--settings", str(self.settings_path), "finish", "--run", run_id]), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            self.assertEqual(main(), 1)
+        self.assertIn("no checkpoint", said.getvalue())
+        self.assertIn("closes itself", said.getvalue())
+
     def test_local_completion_screens_full_inputs_before_any_write(self) -> None:
         token = "sk-" + "b" * 30
         on = self.start()

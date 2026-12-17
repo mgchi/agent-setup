@@ -73,14 +73,29 @@ withheld. The agent deletes the input file after the checkpoint succeeds.
 
 In a memory entry, `kind` is `preference`, `decision` or `lesson`, and `scope`
 is `personal` or the project's name. The evidence for a preference or a
-decision is one whole line you wrote. A preference line starts with From now
-on, Always, Never or I prefer. A decision line starts with We decided, I
-decided or Decision:. A lesson names a file that holds its evidence in
-`source`.
+decision is one whole line you wrote. A preference line says it is standing,
+with words such as From now on, Going forward, Always, Never, I prefer or
+Remember that, and it asks no question. A decision line starts with We
+decided, The team decided, We agreed or Decision:. A lesson names a file that
+holds its evidence in `source`.
 
-When your prompt holds such a line, the receipt and the stop hook hand the
-agent the entry with your line filled in. A refused checkpoint names the field
-or the rule to fix, and it never repeats the file's values.
+A line with none of those words is not saved. "New tests go under
+tests/unit/" reads the same as a request for one task, so say "From now on,
+new tests go under tests/unit/."
+
+"Remember that the staging database is read-only" saves a fact the same way.
+A fact stays with the project you said it in. A preference follows you to
+every project.
+
+Later sessions get your preferences and facts first, as your own lines. The
+current request and the repository's instructions still win, and a saved line
+never grants permission for an action. Decisions, lessons, notes and files
+follow, marked as untrusted background.
+
+When a line opens with one of those words, or says from now on or going
+forward anywhere, the receipt and the stop hook hand the agent the entry with
+your line filled in. A refused checkpoint names the field or the rule to fix,
+and it never repeats the file's values.
 
 `--local-file` works only for a run with no advisers. A run with advisers
 uses `--file <file>`, where the file holds the memory entries and the note.

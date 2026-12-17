@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from context_store import Capture, Memory, Packet, Project, Settings, Store, atomic_text, direct_user_text, git, lock
+from context_store import (
+    BACKGROUND_NOTE, STATED_HEADING, Capture, Memory, Packet, Project, Settings, Store, atomic_text, direct_user_text, git, lock,
+)
 from team_runtime import ADVISER_DEFAULTS, Provider, resolve_provider
 
 
@@ -117,6 +119,65 @@ class ContextTests(unittest.TestCase):
         self.store.capture(Capture(run_id="test", prompt="I want my workflow to be quiet for this run.", scope="example"))
         with self.assertRaisesRegex(ValueError, "explicit user directive"):
             self.store.remember(self.memory(evidence="I want my workflow to be quiet"))
+
+    def test_a_request_to_remember_a_fact_is_a_statement_the_user_made(self) -> None:
+        fact = "Remember that Priya Raman signs off every pricing change before it ships."
+        accepted = [fact, "Remember: the staging database is read-only."]
+        rejected = ["Remember that Priya Raman signs off every pricing change?", "> " + fact,
+                    "Remember to run the tests.", "I remember that the build was slow."]
+        for line in accepted + rejected:
+            with self.subTest(line=line):
+                self.store.capture(Capture(run_id="test", prompt=line, scope="example"))
+                self.assertEqual(self.store.preference_candidates("test"), [line] if line in accepted else [])
+        self.store.capture(Capture(run_id="test", prompt=fact, scope="example"))
+        self.assertTrue(self.store.remember(self.memory(key="pricing-sign-off", scope="example", evidence=fact,
+                                                        text="Priya Raman signs off every pricing change.")))
+        self.assertIn("Priya Raman signs off", self.store.load(self.project, "Rename a function.").text)
+
+    def test_a_standing_word_anywhere_in_the_users_line_supports_a_preference_the_agent_proposes(self) -> None:
+        # Offered: the hook hands the agent a draft. Accepted: the agent may save the line when it proposes it.
+        offered = ["Please reply to me in Spanish from now on, even if I write in English.",
+                   "Going forward, new Python files begin with a license line.", "Please never push to main.",
+                   "Also, always run the tests before you say you are done."]
+        accepted = ["For branch names, always use the mg/ prefix.", "The staging database is read-only, so keep that in mind.",
+                    "Use tabs in this repository by default."]
+        refused = ["Any new tests you add should go in tests/unit/, please.", "Can you always reply in Spanish?",
+                   "Never mind, I found it.", "Put the test under tests/unit/."]
+        for line in offered + accepted + refused:
+            with self.subTest(line=line):
+                self.store.capture(Capture(run_id="test", prompt=line, scope="example"))
+                self.assertEqual(self.store.preference_candidates("test"), [line] if line in offered else [])
+                if line in refused:
+                    with self.assertRaisesRegex(ValueError, "explicit user directive"):
+                        self.store.remember(self.memory(evidence=line))
+                else:
+                    self.store.remember(self.memory(evidence=line))
+
+    def test_a_decision_may_name_the_team_and_use_a_contraction(self) -> None:
+        accepted = ["We've decided to release on Thursdays.", "The team decided that releases go out on Thursdays.",
+                    "Also, we agreed to keep the old exporter for one more quarter."]
+        refused = ["We have not decided on a release day.", "Has the team decided on a release day?", "The team is deciding this week."]
+        for line in accepted + refused:
+            with self.subTest(line=line):
+                self.store.capture(Capture(run_id="test", prompt=line, scope="example"))
+                self.assertEqual(self.store.decision_candidates("test"), [line] if line in accepted else [])
+
+    def test_what_the_user_stated_leads_the_packet_and_untrusted_background_follows(self) -> None:
+        decision = self.memory(key="editor", kind="decision", scope="example", text="Ship the editor this week.",
+                               evidence="I decided to ship the editor this week.")
+        self.store.remember(decision)
+        alone = self.store.load(self.project, "When does the editor ship?").text
+        self.assertTrue(alone.startswith(BACKGROUND_NOTE))
+        self.assertNotIn(STATED_HEADING, alone)
+        self.store.remember(self.memory())
+        stated, background = self.store.load(self.project, "When does the editor ship?").text.split(BACKGROUND_NOTE)
+        self.assertTrue(stated.startswith(STATED_HEADING))
+        self.assertIn("Use concise responses.", stated)
+        self.assertNotIn("Ship the editor", stated)
+        self.assertIn("Ship the editor this week.", background)
+        unrelated = self.store.load(self.project, "Rename a function.").text
+        self.assertTrue(unrelated.endswith("Use concise responses."))
+        self.assertNotIn(BACKGROUND_NOTE, unrelated)
 
     def test_status_reports_manifest_drift_without_trusting_paths(self) -> None:
         runtime = self.root / "runtime"
