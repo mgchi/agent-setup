@@ -11,6 +11,7 @@ import stat
 import subprocess
 import tempfile
 import time
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -26,13 +27,22 @@ SHELL_OPERATORS = re.compile(r"[\n\r;|&<>`]|\$[({]")
 PATCH_PATH = re.compile(r"^\*\*\* (?:Add|Update|Delete|Move to) File: (.+)$|^\*\*\* Move to: (.+)$", re.MULTILINE)
 
 
-# The form of a commit or push whose repository the guard can find. It still checks what is staged there.
+# The form of a commit or push whose repository the guard can find and that takes only what is staged.
+# It still checks what is staged there.
 GIT_FORM = ' To commit or push, run git alone as one command: git -C <repository> commit -F <message file>.'
+
+
+TIME_LIMIT = ' The check ran out of time. Name fewer or smaller files in the call, or commit fewer files at a time.'
 
 
 def denial(category: str) -> str:
     safe = re.sub(r'[^a-z0-9-]', '-', category.lower())[:64]
-    hint = GIT_FORM if safe in {'ambiguous-git-directory', 'ambiguous-git-command'} else ''
+    if safe in {'ambiguous-git-directory', 'ambiguous-git-command'} or safe.startswith('unstaged-'):
+        hint = GIT_FORM
+    elif safe == 'guard-time-limit':
+        hint = TIME_LIMIT
+    else:
+        hint = ''
     return json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse',
         'permissionDecision': 'deny',
         'permissionDecisionReason': f'Local disclosure guard blocked this operation ({safe}).{hint}'}})
@@ -99,9 +109,14 @@ def decoded_strings(value: JsonValue) -> list[str]:
     return list(seen)
 
 
+def beside(value: str, folder: Path) -> Path:
+    """The path a name stands for when Git or a shell reads it in `folder`."""
+    path = Path(value).expanduser()
+    return path if path.is_absolute() else folder / path
+
+
 def path_at(value: str, cwd: Path) -> Path:
-    path = Path(value.removeprefix('@')).expanduser()
-    return path if path.is_absolute() else cwd / path
+    return beside(value.removeprefix('@'), cwd)
 
 
 def private(path: Path, index: DisclosureIndex) -> bool:
@@ -202,9 +217,9 @@ def git_directory(arguments: list[str], cwd: Path) -> Path:
         if option == '-C':
             if not arguments:
                 raise DisclosureError('ambiguous-git-directory')
-            target = path_at(arguments.pop(0), target)
+            target = beside(arguments.pop(0), target)
         elif option.startswith('-C'):
-            target = path_at(option[2:], target)
+            target = beside(option[2:], target)
         elif option not in GIT_OPTIONS:
             raise DisclosureError('ambiguous-git-command')
     return target
@@ -390,10 +405,15 @@ def references(texts: list[str], cwd: Path, index: DisclosureIndex | None = None
     return paths
 
 
+# `git replace` makes Git show one object in place of another. A commit and a push take the object itself,
+# so every read asks for it as it is stored.
+GIT_READ = ['git', '--no-replace-objects']
+
+
 def git_bytes(cwd: Path, args: list[str], *, missing: bool = False, timeout: float = 5) -> bytes:
     with tempfile.TemporaryFile() as output:
         try:
-            result = subprocess.run(['git', '-C', str(cwd), *args], stdout=output,
+            result = subprocess.run([*GIT_READ, '-C', str(cwd), *args], stdout=output,
                                     stderr=subprocess.DEVNULL, timeout=timeout, check=False)
             if result.returncode:
                 if missing:
@@ -437,7 +457,7 @@ def head_matches(index: DisclosureIndex, cwd: Path) -> set[tuple[str, str]]:
         if remaining <= 0:
             raise DisclosureError('git-scan-time-limit')
         try:
-            result = subprocess.run(['git', '-C', str(cwd), 'cat-file', '--batch'],
+            result = subprocess.run([*GIT_READ, '-C', str(cwd), 'cat-file', '--batch'],
                                     input=b'\n'.join(blobs) + b'\n', stdout=output,
                                     stderr=subprocess.DEVNULL, timeout=remaining, check=False)
         except (OSError, subprocess.SubprocessError):
@@ -468,16 +488,43 @@ def head_matches(index: DisclosureIndex, cwd: Path) -> set[tuple[str, str]]:
     return matches
 
 
+def git_store(cwd: Path) -> Path | None:
+    """The folder that holds the repository `cwd` is in, which every working tree of that repository shares."""
+    found = git_bytes(cwd, ['rev-parse', '--git-common-dir'], missing=True).decode().rstrip('\n')
+    return cwd / found if found else None
+
+
+def registered_private(index: DisclosureIndex, cwd: Path) -> tuple[str, str] | None:
+    """The registered private repository `cwd` is in, as its folder and its GitHub name."""
+    if not index.private_github_repositories:
+        return None
+    store = git_store(cwd)
+    for folder, name in index.private_github_repositories.items():
+        registered = git_store(Path(folder))
+        try:
+            # Compared as files on disk: another spelling of the path, the `.git` folder and a second working
+            # tree all reach the same repository.
+            if store and registered and store.samefile(registered):
+                return folder, name
+        except OSError:
+            continue
+    return None
+
+
 def verified_private_repository(index: DisclosureIndex, cwd: Path) -> bool:
-    expected = index.private_github_repositories.get(str(cwd.resolve()))
-    if not expected:
+    registered = registered_private(index, cwd)
+    if not registered:
         return False
-    root = git_bytes(cwd, ['rev-parse', '--show-toplevel']).decode().strip()
+    folder, expected = registered
+    here = str(cwd.resolve())
+    top = git_bytes(cwd, ['rev-parse', '--show-toplevel'], missing=True).decode().rstrip('\n')
     remotes = git_bytes(cwd, ['remote']).decode().splitlines()
     urls = git_bytes(cwd, ['remote', 'get-url', '--push', '--all', 'origin']).decode().splitlines()
     allowed = {f'https://github.com/{expected}', f'https://github.com/{expected}.git',
                f'git@github.com:{expected}', f'git@github.com:{expected}.git'}
-    if linked(cwd) or Path(root).resolve() != cwd.resolve() or remotes != ['origin'] or not urls or not set(urls) <= allowed:
+    # Only the registered folder's own root, under its own name. Every other way into the repository is refused.
+    if (linked(cwd) or here != folder or top != here
+            or remotes != ['origin'] or not urls or not set(urls) <= allowed):
         raise DisclosureError('private-repository-destination')
     try:
         result = subprocess.run(['gh', 'api', '--hostname', 'github.com', f'repos/{expected}', '--jq', '.private'],
@@ -489,48 +536,249 @@ def verified_private_repository(index: DisclosureIndex, cwd: Path) -> bool:
     return True
 
 
-def staged(index: DisclosureIndex, cwd: Path) -> None:
+def repository_root(cwd: Path) -> Path:
+    """Git prints names from the top of the repository, so a scan has to run there."""
+    top = git_bytes(cwd, ['rev-parse', '--show-toplevel'], missing=True).decode().rstrip('\n')
+    if not top:
+        return cwd
+    # `core.worktree` can put the top outside the repository, where a scan would read another one or none.
+    store = ['rev-parse', '--absolute-git-dir']
+    if git_bytes(Path(top), store, missing=True) != git_bytes(cwd, store, missing=True):
+        raise DisclosureError('ambiguous-git-directory')
+    return Path(top)
+
+
+def staged_blobs(root: Path) -> Iterator[tuple[str, bytes]]:
+    """Each staged file's name and text. One listing and one read, however many files are staged."""
+    listing = git_bytes(root, ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames',
+                               '--diff-filter=ACMRTUXB', '-z']).split(b'\0')
+    files: list[tuple[str, bytes]] = []
+    for metadata, raw_name in zip(listing[::2], listing[1::2]):
+        _, mode, _, oid, _ = metadata.split()
+        # A link, a submodule and a file still in conflict have another mode.
+        if mode not in {b'100644', b'100755'}:
+            raise DisclosureError('linked-or-unmerged-staged-file')
+        files.append((raw_name.decode('utf-8', errors='strict'), oid))
+    if not files:
+        return
+    with tempfile.TemporaryFile() as wanted:
+        wanted.write(b''.join(oid + b'\n' for _, oid in files))
+        wanted.seek(0)
+        try:
+            reader = subprocess.Popen([*GIT_READ, '-C', str(root), 'cat-file', '--batch'], stdin=wanted,
+                                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        except OSError:
+            raise DisclosureError('git-scan-failed') from None
+        with reader:
+            try:
+                for name, oid in files:
+                    # Git answers `missing` for a file it cannot find, and nothing once it has ended.
+                    header = re.fullmatch(re.escape(oid) + rb' blob (\d+)\n', reader.stdout.readline(128))
+                    if not header:
+                        raise DisclosureError('git-scan-incomplete')
+                    size = int(header[1])
+                    if size > MAX_BLOB:
+                        raise DisclosureError('git-scan-limit')
+                    content = reader.stdout.read(size)
+                    # The line break after a file is missing when Git ended before it handed the whole file over.
+                    if reader.stdout.read(1) != b'\n':
+                        raise DisclosureError('git-scan-incomplete')
+                    yield name, content
+            finally:
+                reader.kill()
+
+
+def files_on_disk(root: Path, *, untracked: bool) -> Iterator[tuple[str, bytes]]:
+    """Tracked files changed on disk and, with `untracked`, the new files a `git add` would take."""
+    # `dirty` keeps Git from walking each submodule's files. It still lists a submodule that moved to another
+    # commit, and a plain file that now stands where one was.
+    listings = [['--no-optional-locks', 'diff-files', '--name-only', '--diff-filter=ACMRTUXB',
+                 '--ignore-submodules=dirty', '-z']]
+    if untracked:
+        listings.append(['ls-files', '--others', '--exclude-standard', '-z'])
+    deadline = time.monotonic() + HEAD_SCAN_SECONDS
+    total = 0
+    for listing in listings:
+        for raw_name in git_bytes(root, listing).split(b'\0'):
+            if not raw_name:
+                continue
+            name = raw_name.decode('utf-8', errors='strict')
+            path = root / name
+            try:
+                mode = path.lstat().st_mode
+                # Git records only the commit a submodule or nested repository is on, so a folder is not read.
+                if stat.S_ISDIR(mode):
+                    continue
+                # A link refuses here as it does once it is staged.
+                if not stat.S_ISREG(mode):
+                    raise DisclosureError('linked-file')
+                with path.open('rb') as source:
+                    content = source.read(MAX_BLOB + 1)
+            except OSError:
+                raise DisclosureError('git-scan-failed') from None
+            total += len(content)
+            if len(content) > MAX_BLOB or total > MAX_HEAD_BYTES:
+                raise DisclosureError('git-scan-limit')
+            if time.monotonic() >= deadline:
+                raise DisclosureError('git-scan-time-limit')
+            yield name, content
+
+
+def refuse_fresh(index: DisclosureIndex, cwd: Path, root: Path, contents: Iterable[tuple[str, bytes]]) -> None:
+    """Refuse private text a commit run in `cwd` would add. Text the last commit already holds is not new."""
     private_destination = verified_private_repository(index, cwd)
     scanner = DisclosureIndex(root=index.root) if private_destination else index
-    names = git_bytes(cwd, ['diff', '--cached', '--name-only', '--diff-filter=ACMRTUXB', '-z']).split(b'\0')
     baseline: set[tuple[str, str]] | None = None
-    for raw_name in names:
-        if not raw_name:
+    for name, content in contents:
+        found = scanner.matches(content)
+        if not found:
             continue
-        name = raw_name.decode('utf-8', errors='strict')
-        entries = git_bytes(cwd, ['ls-files', '--stage', '-z', '--', name]).split(b'\0')
-        for entry in entries:
-            if not entry:
-                continue
-            metadata, _ = entry.split(b'\t', 1)
-            mode, oid, stage = metadata.split()
-            if mode not in {b'100644', b'100755'} or stage != b'0':
-                raise DisclosureError('linked-or-unmerged-staged-file')
-            found = scanner.matches(git_bytes(cwd, ['cat-file', 'blob', oid.decode()]))
-            if not found:
-                continue
-            if private_destination:
-                raise DisclosureError(sorted(found)[0][0])
-            previous = git_bytes(cwd, ['show', f'HEAD:{name}'], missing=True)
-            fresh = found - index.matches(previous)
-            if fresh:
-                if baseline is None:
-                    baseline = head_matches(index, cwd)
-                fresh -= baseline
-            if fresh:
-                raise DisclosureError(sorted(fresh)[0][0])
+        if private_destination:
+            raise DisclosureError(sorted(found)[0][0])
+        previous = git_bytes(root, ['show', f'HEAD:{name}'], missing=True)
+        fresh = found - index.matches(previous)
+        if fresh:
+            if baseline is None:
+                baseline = head_matches(index, root)
+            fresh -= baseline
+        if fresh:
+            raise DisclosureError(sorted(fresh)[0][0])
+
+
+def staged(index: DisclosureIndex, cwd: Path) -> None:
+    root = repository_root(cwd)
+    refuse_fresh(index, cwd, root, staged_blobs(root))
+
+
+def unstaged(index: DisclosureIndex, cwd: Path, *, untracked: bool) -> None:
+    """Check files as they are on disk, for a commit that takes more than what is staged."""
+    root = repository_root(cwd)
+    try:
+        refuse_fresh(index, cwd, root, files_on_disk(root, untracked=untracked))
+    except DisclosureError as error:
+        # The category tells `denial` to name the form that takes only what is staged.
+        raise DisclosureError(f'unstaged-{error.category}') from None
+
+
+# `git commit` words that put no file in the commit: flags, and options that take the next word as their value.
+COMMIT_FLAGS = {'--amend', '--no-edit', '-e', '--edit', '-q', '--quiet', '-v', '--verbose', '-s', '--signoff',
+                '--no-signoff', '-n', '--no-verify', '--verify', '--allow-empty', '--allow-empty-message',
+                '--reset-author', '--dry-run', '--status', '--no-status', '-S', '--gpg-sign', '--no-gpg-sign'}
+COMMIT_VALUES = {'-m', '--message', '-F', '--file', '-C', '--reuse-message', '-c', '--reedit-message', '--fixup',
+                 '--squash', '--author', '--date', '--cleanup', '--trailer', '-t', '--template'}
+
+
+# The rest of a word that starts with `-S` names a key, so `-S` is no part of a run of short flags.
+SHORT_FLAGS = ''.join(flag[1] for flag in COMMIT_FLAGS - {'-S'} if len(flag) == 2)
+
+
+def index_only(arguments: list[str]) -> bool:
+    """Whether a `git commit` takes only what is staged. A word this does not know may name or stage a file."""
+    words = iter(arguments)
+    for word in words:
+        option, equals, _ = word.partition('=')
+        if len(word) > 2 and word[0] == '-' and word[1] != '-':
+            # Short flags written as one word. The last may take the rest of the word, or the next word, as its value.
+            rest = word[1:].lstrip(SHORT_FLAGS)
+            if rest and '-' + rest[0] not in COMMIT_VALUES:
+                return False
+            if len(rest) == 1:
+                next(words, None)
+        elif word in COMMIT_VALUES:
+            next(words, None)
+        elif word not in COMMIT_FLAGS and not (equals and option.startswith('--')
+                                               and option in COMMIT_VALUES | {'--gpg-sign'}):
+            return False
+    return True
+
+
+MESSAGE_FILE = re.compile(r'--file?(?:=(?P<long>.*))?|-(?!-)[A-Za-z]*?F(?P<short>.*)', re.DOTALL)
+
+
+def message_files(arguments: list[str]) -> Iterator[str]:
+    """The files a `git commit` reads its message from, as the call names them."""
+    words = iter(arguments)
+    for word in words:
+        named = MESSAGE_FILE.fullmatch(word)
+        if named:
+            yield named['long'] or named['short'] or next(words, '')
+
+
+# Going on after a stop, each of these commits what is staged.
+STOPPED = {'merge', 'rebase', 'cherry-pick', 'revert', 'am'}
+# Git takes a long option cut short while no other starts the same way, so `--con` is the least of `--continue`.
+CUT_SHORT = '(?:t(?:i(?:n(?:ue?)?)?)?)?'
+GOES_ON = re.compile(rf'--con{CUT_SHORT}|--resolved')
+
+
+def finishes(arguments: list[str]) -> bool:
+    return arguments[:1] != [] and arguments[0] in STOPPED and any(GOES_ON.fullmatch(word) for word in arguments[1:])
+
+
+def forced_add(arguments: list[str]) -> bool:
+    """Whether a `git add` takes files Git ignores, which the files-on-disk listing leaves out."""
+    if arguments[:1] not in (['add'], ['stage']):
+        return False
+    options = arguments[1:arguments.index('--')] if '--' in arguments else arguments[1:]
+    return any(re.fullmatch(r'-[A-Za-z]*f[A-Za-z]*|--f(?:o(?:r(?:ce?)?)?)?', word) is not None for word in options)
+
+
+# What a shell drops from inside a word: quotes, backslashes, and the `$` or backquotes of a part that comes to
+# nothing. A NUL stands where a line ends in a backslash: a shell joins the two lines there, except in a comment.
+INSIDE = r'''[\0\\'"$`]*'''
+
+
+def holding(word: str) -> str:
+    return INSIDE.join(word)
+
+
+GIT_WORD = re.compile(rf"\b{holding('git')}\b")
+COMMIT_OR_PUSH = re.compile(rf"\b(?:{holding('commit')}|{holding('push')})\b")
+SEND_WORD = re.compile(rf"{COMMIT_OR_PUSH.pattern}"
+                       rf"|(?<![\w-])(?:{holding('--con')}{CUT_SHORT}|{holding('--resolved')})(?![\w-])")
+OTHER_FOLDER = re.compile(rf"\b(?:{holding('cd')}|{holding('chdir')}|{holding('pushd')}|{holding('popd')})\b"
+                          rf"|\$|`|{holding('GIT_')}|--git-dir|--work-tree")
+GROUPED = re.compile(r'[({]+')
+# `&>` and `>&` send output elsewhere, so the words after them belong to the same command.
+BETWEEN_COMMANDS = re.compile(r'(?:[\n;|]|(?<![<>])&(?!>))+')
+# Output sent to the null device or to another output of the same command, written last. It stages nothing.
+SILENCED = re.compile(r'(?:\s+(?:[012]?(?:>>?|<)\s?/dev/null|&>>?\s?/dev/null|[12]?>&[12]))+\s*$')
+
+
+def names_a_send(text: str, word: re.Pattern[str] = SEND_WORD) -> bool:
+    """Whether a line of the text holds the word git and, after it, commit, push or an option that goes on after a stop."""
+    # Two searches for each line. One pattern for both starts over at every `git` on a long line.
+    for line in text.split('\n'):
+        found = GIT_WORD.search(line)
+        if found and word.search(line, found.end()):
+            return True
+    return False
+
+
+def holds_a_send(text: str) -> bool:
+    """Whether the text holds a commit or a push, with a line that ends in a backslash read as one with the next."""
+    return names_a_send(text.replace('\\\n', '\0'))
 
 
 def staged_commands(index: DisclosureIndex, cwd: Path, texts: list[str]) -> None:
     checked: set[Path] = set()
+    on_disk: set[tuple[Path, bool]] = set()
     for text in texts:
-        if not re.search(r'\bgit\b[^\n]*\b(?:commit|push)\b', text):
+        if not holds_a_send(text):
             continue
-        if re.search(r'\bcd\b|\$|`|GIT_|--git-dir|--work-tree', text):
+        if '\\\n' in text:
+            raise DisclosureError('ambiguous-git-command')
+        if OTHER_FOLDER.search(text):
             raise DisclosureError('ambiguous-git-directory')
-        inspected = False
-        for command in re.split(r'[\n;|&]+', text):
-            words = shell_words(command)
+        # zsh runs the commands inside `=( )`, `<( )` and `>( )` before the command that names them.
+        if re.search(r'[<>=]\(', text):
+            raise DisclosureError('ambiguous-git-command')
+        inspected = sent = False
+        # A command that runs before a commit in the same call can stage files this check has not seen.
+        earlier = forced = False
+        for command in BETWEEN_COMMANDS.split(text):
+            words = shell_words(SILENCED.sub('', command))
+            gated = False
             for position, word in enumerate(words):
                 if word not in GIT:
                     continue
@@ -538,8 +786,19 @@ def staged_commands(index: DisclosureIndex, cwd: Path, texts: list[str]) -> None
                 if words[:position] not in ([], ['command']):
                     raise DisclosureError('ambiguous-git-command')
                 target = git_directory(arguments, cwd)
-                if arguments and arguments[0] in {'commit', 'push'}:
-                    inspected = True
+                forced = forced or forced_add(arguments)
+                finishing = finishes(arguments)
+                if arguments and (arguments[0] in {'commit', 'push'} or finishing):
+                    inspected = gated = True
+                    sent = sent or not finishing
+                    if arguments[0] != 'push' and forced:
+                        raise DisclosureError('ambiguous-git-command')
+                    if arguments[0] == 'commit':
+                        for name in message_files(arguments[1:]):
+                            # Git reads the file in the folder it runs in, which `-C` sets apart from the call's own.
+                            path = beside(name, target)
+                            if name not in ('', '-') and path.exists():
+                                index.scan_file(path)
                     if arguments[0] == 'push' and str(target.resolve()) in index.private_github_repositories:
                         positional = []
                         for argument in arguments[1:]:
@@ -555,8 +814,45 @@ def staged_commands(index: DisclosureIndex, cwd: Path, texts: list[str]) -> None
                     if target not in checked:
                         staged(index, target)
                         checked.add(target)
-        if not inspected:
+                    takes_more = arguments[0] != 'push' and (
+                        earlier or not (finishing or index_only(arguments[1:])))
+                    if takes_more and (target, earlier) not in on_disk:
+                        unstaged(index, target, untracked=earlier)
+                        on_disk.add((target, earlier))
+            # `(git commit` runs git, and so does `{git commit` in zsh. The loop above read each as some other word.
+            if names_a_send(command) and any(GROUPED.sub('', word, count=1) in GIT for word in words if GROUPED.match(word)):
+                raise DisclosureError('ambiguous-git-command')
+            earlier = earlier or (bool(words) and not gated)
+        # A step that goes on after a stop does not account for the word commit or push somewhere else in the text.
+        if not inspected or (not sent and names_a_send(text, COMMIT_OR_PUSH)):
             raise DisclosureError('ambiguous-git-command')
+
+
+def as_one_line(payload: JsonValue) -> list[str]:
+    """A command given as a list of words, written as the one line it runs as."""
+    command = payload.get('command', payload.get('cmd')) if isinstance(payload, dict) else None
+    if not isinstance(command, list):
+        return []
+    # A word that holds a commit of its own is a script or a message, read as its own text. Only its place is kept.
+    return [shlex.join('x' if names_a_send(word) else word for word in command if isinstance(word, str))]
+
+
+SHELL_TOOLS = {'bash', 'exec_command', 'shell_command', 'exec', 'js', 'run_code', 'run', 'monitor', 'shell', 'local_shell'}
+
+
+def commit_texts(tool_name: str, tool_input: JsonValue, texts: list[str]) -> list[str]:
+    """What the commit check reads: every text of a shell tool's call, and a list of words as its one line."""
+    if tool_name.lower().split('__')[-1].split('.')[-1] not in SHELL_TOOLS:
+        return []
+    return texts + as_one_line(tool_input)
+
+
+def sends(tool_name: str, tool_input: JsonValue) -> bool:
+    """Whether the commit check reads the call. A call whose text cannot be read counts: the guard refuses it."""
+    try:
+        return any(holds_a_send(text) for text in commit_texts(tool_name, tool_input, decoded_strings(tool_input)))
+    except (DisclosureError, OSError, UnicodeError, ValueError, RecursionError):
+        return True
 
 
 def guard(index: DisclosureIndex, cwd: Path, tool_name: str, tool_input: JsonValue) -> str:
@@ -592,9 +888,7 @@ def guard(index: DisclosureIndex, cwd: Path, tool_name: str, tool_input: JsonVal
                 continue
             # The text of the call is checked in full above. A file it only opens here keeps the credential and link checks.
             (credentials if path in local else index).scan_file(path)
-        name = tool_name.lower().split('__')[-1].split('.')[-1]
-        if name in {'bash', 'exec_command', 'shell_command', 'exec', 'js', 'run_code', 'run'}:
-            staged_commands(index, cwd, texts)
+        staged_commands(index, cwd, commit_texts(tool_name, tool_input, texts))
         return ''
     except DisclosureError as error:
         return denial(error.category)

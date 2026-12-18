@@ -1,28 +1,35 @@
 """Behavioral checks for lead continuity and bounded automatic work."""
 
+import base64
 import concurrent.futures
 import contextlib
 import io
+import itertools
 import json
 import os
 import re
+import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import tomllib
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
 from context_store import Capture, Cooldown, LocalAdapter, Memory, Project, Settings, Store, atomic_text, digest, load_settings, lock, save_model
 from agent_context import (
-    CONTINUATION, VERSION, Advice, CheckpointInput, HookInput, LocalCompletion, MemoryDraft, PhaseResult, UnknownRun,
+    CONTINUATION, GUARD_SECONDS, OUT_OF_TIME, VERSION, Advice, CheckpointInput, HookInput, LocalCompletion, MemoryDraft, PhaseResult, UnknownRun, runs_hook,
     add_project, begin, brief_status, call_provider, check_advisers, checkpoint, cli_command, collect, first_project_prompt, hook, list_advisers, main, parser, read_run, release,
     adviser_stats, client_version, cooldown_seconds, finish, local_checkpoint, provider_slot, refresh, review, run_adapter, run_path, select_providers, set_adviser, update_toolkit, version_text, worker,
 )
 from disclosure import DisclosureError
 from team_runtime import ADVISER_DEFAULTS, Outcome, Provider
+from tool_privacy import denial
 
 
 class WorkflowTests(unittest.TestCase):
@@ -95,6 +102,51 @@ class WorkflowTests(unittest.TestCase):
     def event(self, name: str, **values: object) -> HookInput:
         return HookInput.model_validate({"session_id": "session", "cwd": str(self.cwd),
                                         "hook_event_name": name, **values})
+
+    def hook_command(self, event: HookInput, spent: float = 0.0) -> str:
+        """What the hook command prints for one event, as a client would run it, `spent` seconds after it started."""
+        save_model(self.settings_path, self.store.settings)
+        arguments = ["glow-up", "--settings", str(self.settings_path), "hook", "--client", "claude"]
+        with patch.object(sys, "argv", arguments), patch.object(sys, "stdin", io.StringIO(event.model_dump_json())), \
+                patch("agent_context.STARTED", time.monotonic() - spent), contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(main(), 0)
+        return printed.getvalue().strip()
+
+    def hook_process(self, limit: float, sent: str | None, setup: str = "") -> str:
+        """What the hook prints in a process of its own, `limit` seconds after `setup` ran. `sent` of None leaves its input open."""
+        save_model(self.settings_path, self.store.settings)
+        program = (f"import signal\nimport time\nimport agent_context\n{setup}\n"
+                   f"agent_context.STARTED, agent_context.GUARD_SECONDS = time.monotonic(), {limit}\n"
+                   "raise SystemExit(agent_context.main())")
+        command = [sys.executable, "-B", "-c", program, "--settings", str(self.settings_path), "hook", "--client", "claude"]
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True, cwd=Path(__file__).parent) as running:
+            try:
+                if sent is None:
+                    running.wait(8)
+                    printed, errors = running.stdout.read(), running.stderr.read()
+                else:
+                    printed, errors = running.communicate(sent, 8)
+            except subprocess.TimeoutExpired:
+                running.kill()
+                self.fail("The hook gave no answer within 8 seconds.")
+        self.assertEqual(running.returncode, 0, errors)
+        return printed
+
+    def stall(self, afterwards: Exception | str = "", longest: float = 5) -> tuple[Callable[..., str], Callable[[int], None], list[int]]:
+        """A guard that stays busy until the process would have ended, the stand-in for that end, and the exit codes it saw."""
+        ended: list[int] = []
+
+        def stalled(*arguments: object) -> str:
+            # The end can come from a signal handler on this thread, so the wait holds no lock that the end would need.
+            give_up = time.monotonic() + longest
+            while not ended and time.monotonic() < give_up:
+                time.sleep(0.01)
+            if isinstance(afterwards, Exception):
+                raise afterwards
+            return afterwards
+
+        return stalled, ended.append, ended
 
     def test_one_failed_adviser_preserves_successful_advice(self) -> None:
         run_id = self.start()
@@ -300,6 +352,190 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(hook(self.store, self.settings_path, read, "codex"), "")
         upload = self.event("PreToolUse", tool_name="upload", tool_input={"path": str(note)})
         self.assertIn("private-context", hook(self.store, self.settings_path, upload, "codex"))
+
+    def test_a_guard_that_runs_out_of_time_refuses_the_call(self) -> None:
+        commit = self.event("PreToolUse", tool_name="Bash", tool_input={"command": "git commit -m Public"})
+        # Whatever the guard does once its time is up, the refusal stays the only answer.
+        for afterwards in (RuntimeError("The guard failed late."), "refused by the guard", ""):
+            stalled, end, ended = self.stall(afterwards)
+            with self.subTest(afterwards=afterwards), patch("agent_context.GUARD_SECONDS", 0.2), \
+                    patch("agent_context.guard", side_effect=stalled), patch("agent_context.os._exit", side_effect=end):
+                reason = json.loads(self.hook_command(commit))["hookSpecificOutput"]["permissionDecisionReason"]
+                self.assertIn("guard-time-limit", reason)
+                self.assertIn("ran out of time", reason)
+                self.assertEqual(ended, [0])
+
+    def test_the_limit_counts_from_the_start_of_the_process(self) -> None:
+        commit = self.event("PreToolUse", tool_name="Bash", tool_input={"command": "git commit -m Public"})
+        # Under load, starting up takes most of the limit before the guard runs, or more than all of it.
+        for spent in (2.0, 60.0):
+            stalled, end, ended = self.stall(longest=1.5)
+            with self.subTest(spent=spent), patch("agent_context.GUARD_SECONDS", 2.2), \
+                    patch("agent_context.guard", side_effect=stalled), patch("agent_context.os._exit", side_effect=end):
+                self.assertIn("guard-time-limit", self.hook_command(commit, spent))
+                self.assertEqual(ended, [0])
+
+    def test_every_call_the_commit_check_reads_is_time_limited(self) -> None:
+        hidden = base64.b64encode(b"git commit --message Public words").decode()
+        calls = (("Bash", {"command": "git push"}), ("Bash", {"command": "git status && git comm''it -m Public"}),
+                 ("Bash", {"command": "git \\\ncommit -m Public"}), ("Bash", {"command": "git rebase --continue"}),
+                 ("Bash", {"command": f"echo {hidden}"}), ("Monitor", {"command": "git commit -m Public"}),
+                 ("shell", {"command": ["git", "commit", "-m", "Public"]}), ("mcp__terminal__local_shell", {"cmd": ["git", "push"]}))
+        for tool, given in calls:
+            stalled, end, ended = self.stall()
+            with self.subTest(tool=tool, given=given), patch("agent_context.GUARD_SECONDS", 0.2), \
+                    patch("agent_context.guard", side_effect=stalled), patch("agent_context.os._exit", side_effect=end):
+                self.assertIn("guard-time-limit", self.hook_command(self.event("PreToolUse", tool_name=tool, tool_input=given)))
+                self.assertEqual(ended, [0])
+
+    def test_a_call_with_no_commit_or_push_keeps_the_hooks_whole_limit(self) -> None:
+        def slow(*arguments: object) -> str:
+            time.sleep(0.6)
+            return "refused by the guard"
+
+        # The second names a large file, the third only reads git, and the last holds the words in a tool that runs nothing.
+        calls = (("Read", {"file_path": str(self.cwd / "notes.md")}), ("Bash", {"command": "ffmpeg -i clip.mov clip.mp4"}),
+                 ("Bash", {"command": "git status"}), ("Write", {"file_path": str(self.cwd / "notes.md"), "content": "git commit -m Public"}))
+        for tool, given in calls:
+            with self.subTest(tool=tool, given=given), patch("agent_context.GUARD_SECONDS", 0.2), \
+                    patch("agent_context.guard", side_effect=slow), patch("agent_context.os._exit") as ended:
+                self.assertEqual(self.hook_command(self.event("PreToolUse", tool_name=tool, tool_input=given)), "refused by the guard")
+                ended.assert_not_called()
+
+    def test_a_wait_on_the_database_does_not_hold_up_the_refusal(self) -> None:
+        commit = self.event("PreToolUse", tool_name="Bash", tool_input={"command": "git commit -m Public"})
+        holder = sqlite3.connect(self.store.db, isolation_level=None)
+        self.addCleanup(holder.close)
+        holder.execute("BEGIN EXCLUSIVE")
+        started = time.monotonic()
+        # A process of its own: the refusal has to reach the pipe before the process ends.
+        printed = self.hook_process(1.0, commit.model_dump_json())
+        waited = time.monotonic() - started
+        holder.execute("ROLLBACK")
+        self.assertIn("guard-time-limit", json.loads(printed)["hookSpecificOutput"]["permissionDecisionReason"])
+        # The store waits 5 seconds for a held database before it gives up.
+        self.assertLess(waited, 4)
+
+    def test_one_long_pattern_match_does_not_hold_up_the_refusal(self) -> None:
+        commit = self.event("PreToolUse", tool_name="Bash", tool_input={"command": "git commit -m Public"})
+        # A match that would run for years, and while it runs no other thread of the process does.
+        busy = "import re\nagent_context.guard = lambda *given: re.search('(a+)+$', 'a' * 64 + '!') or ''"
+        # A client can start the hook with the alarm signal blocked or ignored.
+        for handed_down in ("", "signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})",
+                            "signal.signal(signal.SIGALRM, signal.SIG_IGN)"):
+            with self.subTest(handed_down=handed_down):
+                printed = self.hook_process(1.0, commit.model_dump_json(), f"{busy}\n{handed_down}")
+                self.assertIn("guard-time-limit", json.loads(printed)["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_input_that_never_ends_is_refused(self) -> None:
+        printed = self.hook_process(1.0, None)
+        self.assertIn("guard-time-limit", json.loads(printed)["hookSpecificOutput"]["permissionDecisionReason"])
+
+    def test_an_answer_being_written_when_the_limit_passes_stays_the_only_answer(self) -> None:
+        lead = threading.current_thread()
+
+        def write_slowly(*values: object, **options: object) -> None:
+            if threading.current_thread() is lead:
+                time.sleep(0.8)
+            print(*values, **options)
+
+        commit = self.event("PreToolUse", tool_name="Bash", tool_input={"command": "git commit -m Public"})
+        with patch("agent_context.GUARD_SECONDS", 0.3), patch("agent_context.guard", return_value="refused by the guard"), \
+                patch("agent_context.print", side_effect=write_slowly, create=True), patch("agent_context.os._exit") as ended:
+            self.assertEqual(self.hook_command(commit), "refused by the guard")
+        ended.assert_not_called()
+
+    def test_a_guard_that_answers_in_time_keeps_its_answer_and_leaves_no_timer(self) -> None:
+        calls = (("Read", {"file_path": str(self.cwd / "notes.md")}), ("Bash", {"command": "git commit -m Public"}))
+        alarm = signal.getsignal(signal.SIGALRM)
+        for (tool, given), answer in itertools.product(calls, ("", "refused by the guard")):
+            with self.subTest(tool=tool, answer=answer), patch("agent_context.guard", return_value=answer), \
+                    patch("agent_context.GUARD_SECONDS", 30):
+                self.assertEqual(self.hook_command(self.event("PreToolUse", tool_name=tool, tool_input=given)), answer)
+            # A timer left running would keep the hook process alive until the limit.
+            for thread in threading.enumerate():
+                if isinstance(thread, threading.Timer):
+                    thread.join(1)
+                    self.assertFalse(thread.is_alive())
+            # An alarm left set would end whatever runs in this process next.
+            self.assertEqual(signal.getitimer(signal.ITIMER_REAL), (0.0, 0.0))
+            self.assertIs(signal.getsignal(signal.SIGALRM), alarm)
+
+    def test_only_a_tool_call_is_time_limited(self) -> None:
+        def slow(*arguments: object, **options: object) -> str:
+            time.sleep(0.6)
+            return ""
+
+        # The second is the report of a commit that has already run.
+        events = (self.event("UserPromptSubmit", prompt="Hello"),
+                  self.event("PostToolUse", tool_name="Bash", tool_input={"command": "git commit -m Public"}))
+        for event in events:
+            with self.subTest(event=event.hook_event_name), patch("agent_context.GUARD_SECONDS", 0.2), \
+                    patch("agent_context.hook", side_effect=slow), patch("agent_context.os._exit") as ended:
+                self.assertEqual(self.hook_command(event), "")
+                ended.assert_not_called()
+
+    def test_the_refusal_is_in_time_when_starting_up_outlasts_the_limit(self) -> None:
+        save_model(self.settings_path, self.store.settings)
+        slow = self.root / "slow-start"
+        slow.mkdir()
+        # A stand-in for a start stretched by load: the first import after the entry file notes its start sleeps.
+        (slow / "argparse.py").write_text(
+            "import importlib.util\nimport sys\nimport sysconfig\nimport time\n"
+            "time.sleep(20)\n"
+            "found = importlib.util.spec_from_file_location('argparse', sysconfig.get_path('stdlib') + '/argparse.py')\n"
+            "module = importlib.util.module_from_spec(found)\nfound.loader.exec_module(module)\nsys.modules['argparse'] = module\n")
+        read = self.event("PreToolUse", tool_name="Read", tool_input={"file_path": str(self.cwd / "notes.md")})
+        command = [sys.executable, "-B", str(Path(__file__).with_name("agent_context.py")),
+                   "--settings", str(self.settings_path), "hook", "--client", "claude"]
+        started = time.monotonic()
+        done = subprocess.run(command, input=read.model_dump_json(), capture_output=True, text=True, timeout=40,
+                              env={**os.environ, "PYTHONPATH": str(slow)}, cwd=self.root)
+        waited = time.monotonic() - started
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("guard-time-limit", json.loads(done.stdout)["hookSpecificOutput"]["permissionDecisionReason"])
+        # Claude Code runs the call unchecked once the hook has been silent for 10 seconds.
+        self.assertLess(waited, 9.5)
+
+    def test_a_hook_sets_its_alarm_before_it_loads_the_rest_and_no_other_command_sets_one(self) -> None:
+        told = self.root / "told-start"
+        told.mkdir()
+        # The first import after the entry file's own start says what it finds and ends the process.
+        (told / "argparse.py").write_text(
+            "import json\nimport signal\n"
+            "print(json.dumps({'left': signal.getitimer(signal.ITIMER_REAL)[0],\n"
+            "                  'blocked': signal.SIGALRM in signal.pthread_sigmask(signal.SIG_BLOCK, []),\n"
+            "                  'handler': getattr(signal.getsignal(signal.SIGALRM), '__name__', '')}))\n"
+            "raise SystemExit(0)\n")
+        entry = str(Path(__file__).with_name("agent_context.py"))
+
+        def found(arguments: list[str], handed_down: str = "") -> dict[str, float | bool | str]:
+            program = (f"import os\nimport signal\nimport sys\n{handed_down}\n"
+                       "os.execv(sys.executable, [sys.executable, '-B', *sys.argv[1:]])")
+            done = subprocess.run([sys.executable, "-B", "-c", program, entry, *arguments], stdin=subprocess.DEVNULL,
+                                  capture_output=True, text=True, timeout=20, env={**os.environ, "PYTHONPATH": str(told)}, cwd=self.root)
+            return json.loads(done.stdout)
+
+        as_a_hook = ["--settings", str(self.settings_path), "hook", "--client", "claude"]
+        # A client can start the hook with the alarm signal blocked or ignored, and both outlast the start of a program.
+        for handed_down in ("", "signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})",
+                            "signal.signal(signal.SIGALRM, signal.SIG_IGN)"):
+            with self.subTest(handed_down=handed_down):
+                state = found(as_a_hook, handed_down)
+                self.assertTrue(0 < state["left"] <= GUARD_SECONDS, state)
+                self.assertFalse(state["blocked"])
+                self.assertEqual(state["handler"], "refuse_before_ready")
+        # Any other command may take as long as it needs.
+        self.assertEqual(found(["--settings", str(self.settings_path), "status"])["left"], 0)
+
+    def test_the_early_refusal_is_the_guards_own_and_only_a_hook_gets_it(self) -> None:
+        self.assertEqual(OUT_OF_TIME.decode(), denial("guard-time-limit") + "\n")
+        runs = ((["--settings", "settings.json", "hook", "--client", "claude"], True), (["hook", "--client", "codex"], True),
+                (["--settings", "settings.json", "status"], False), (["--settings", "hook", "status"], False),
+                (["load", "--prompt", "hook"], False), (["--settings", "settings.json"], False), ([], False))
+        for arguments, timed in runs:
+            with self.subTest(arguments=arguments):
+                self.assertEqual(runs_hook(arguments), timed)
 
     def test_help_and_the_registration_hint_name_the_command(self) -> None:
         self.assertTrue(parser().format_usage().startswith("usage: glow-up "))

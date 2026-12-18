@@ -13,10 +13,12 @@ WINDOW = 24
 CHUNK = 65536
 MAX_TOKEN = 1024 * 1024
 WORDS = re.compile(r"[^\W_]+", re.UNICODE)
+WORD_LETTERS = re.compile(r"[^\W_]*", re.UNICODE)
 PATTERNS = {
     "provider-token": re.compile(r"\b(?:sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[baprs]-[A-Za-z0-9-]{20,})\b"),
     "cloud-key": re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
-    "credential-assignment": re.compile(r"(?i)\b(?:api[_-]?key|(?:access|auth|refresh)[_-]?token|client[_-]?secret|(?:aws[_-]?)?secret[_-]?(?:access[_-]?)?key|password|passwd)\s*[\"']?\s*[:=]\s*[\"']?([A-Za-z0-9+/_.=-]{16,})(?:[\"'\s,;]|$)"),
+    # Each run of blanks and the value are taken whole and never given back, so a long run is read once.
+    "credential-assignment": re.compile(r"(?i)\b(?:api[_-]?key|(?:access|auth|refresh)[_-]?token|client[_-]?secret|(?:aws[_-]?)?secret[_-]?(?:access[_-]?)?key|password|passwd)\s*+(?:[\"']\s*+)?[:=]\s*+[\"']?([A-Za-z0-9+/_.=-]{16,}+)(?:[\"'\s,;]|$)"),
     "bearer-token": re.compile(r"(?i)\bBearer\s+[A-Za-z0-9_.~+/=-]{24,}"),
     "authenticated-url": re.compile(r"(?i)\b(?:https?|postgres(?:ql)?|mysql|redis)://[^\s/:]+:[^\s/@]{6,}@"),
     "private-key": re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"),
@@ -127,10 +129,10 @@ class RawScanner:
                     raise DisclosureError(category)
         self.secret_tail = secret_text[-4096:]
         text = self.carry + decoded
-        unfinished = None
-        if not final:
-            unfinished = re.search(r'[^\W_]+\Z', text, re.UNICODE)
-        self.carry = unfinished.group() if unfinished else ''
+        # The word the text ends in may go on in the next chunk. It is read from the end backwards:
+        # a search for it from the front starts over at every letter of a long run.
+        unfinished = 0 if final else WORD_LETTERS.match(text[::-1]).end()
+        self.carry = text[len(text) - unfinished:]
         if len(self.carry) > MAX_TOKEN:
             raise DisclosureError('scan-limit')
         complete = text[:-len(self.carry)] if self.carry else text

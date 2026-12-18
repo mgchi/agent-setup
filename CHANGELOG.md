@@ -2,6 +2,40 @@
 
 Each release lists what changed for someone who uses Glow Up. `glow-up --version` prints the release you have installed.
 
+## 0.3.4 (2026-12-18)
+
+### Fixed
+
+- What the disclosure guard blocks changed: it refuses more commits. A commit run from a subfolder of a repository, or with `git -C <subfolder>`, skipped the check of what is staged. The check now runs from the top of the repository, and `glow-up privacy --cwd` does too.
+- A commit that stages on its own, with `-a`, `--all` or named paths, took tracked files the guard had not read. The guard now reads those files from disk.
+- A commit that ran after another command in the same call, as in `git add -A && git commit`, was checked before its files were staged. For such a call the guard now reads changed and new files from disk.
+- A staged file whose name starts with a colon skipped the check.
+- A file swapped with `git replace` hid staged private text: Git showed the guard the stand-in, and the commit took the file itself. The same swap on the last commit made new private text look already committed. The guard now reads every file and commit as Git stores it.
+- A commit or push written across lines, with a backslash between `git` and `commit`, skipped the check. A call that holds a commit or push and a line ending in a backslash is now refused and told the one-line form.
+- A commit after a forced add in the same call, as in `git add -f <ignored folder> && git commit`, took a file Git ignores that the guard had not read. Such a call is now refused and told to run the commit by itself.
+- A commit or push after `pushd`, `popd` or `chdir` in the same call was checked in the folder the call started in. It is now refused the way one after `cd` is. Like `cd`, the three words are read anywhere in the call, so a commit message or a folder's name that holds one is refused too.
+- A commit or push written right after an opening parenthesis or brace, as in `(git commit -am <message>)`, was skipped when the same call held another commit or push. It is now refused, and so is a commit or push in a call that holds `=(`, `<(` or `>(`.
+- Options written after a redirect, as in `git commit -m <message> &>/dev/null -a`, were read as another command, so the guard missed that the commit stages on its own. `&>` and `>&` no longer end a command.
+- Quotes or a backslash inside the word, as in `git comm''it`, hid a commit or push from the guard. The guard now knows `git`, `commit`, `push`, the folder words `cd`, `pushd`, `popd` and `chdir`, and `GIT_` with quotes, backslashes, `$''` or empty backquotes inside. Other spellings still hide a commit, and `docs/privacy.md` lists the ones known.
+- `git merge --continue`, `git rebase --continue`, `git cherry-pick --continue`, `git revert --continue`, `git am --continue` and `git am --resolved` commit what is staged and skipped the check. They now get the check a commit gets. Any other line that holds `git` and, after it, `--continue` or `--resolved` is refused, the way one that holds `commit` or `push` already was. Another program's option counts, so `git status && turbo run lint --continue` is refused: run the two as separate calls. Such a step does not stand in for a commit or push the guard cannot read in the same call.
+- A message file named as Git reads it, as in `git -C <repository> commit -F message.txt`, was looked for in the folder the call started in and went unread. So did one written as `-Fmessage.txt` or `--fil=message.txt`. The guard now reads the file from the folder Git runs in.
+- `git -C @folder` was checked in the folder named without the `@`.
+- A commit or push run by Claude Code's Monitor tool or a tool named `shell` skipped the check of what is staged. These tools now get the commit check Bash gets, refusals included: a description that holds `git` and then `commit` or `push`, for one, is read as a command the guard cannot place.
+- A commit or push given to a shell tool as a list of words, as in `["git", "commit", "-m", "<message>"]`, skipped the commit check, because each word was read alone. The guard now also reads the list as the one line it runs as. Each word is still read as a text of its own, so a commit message or a folder name that holds `git` and then `commit` or `push` is refused in a list where the same command written as one line passes. Put the message in a file.
+- A push from a subfolder of a registered private repository skipped the rule that it may go only to `origin`, and so did a push through its `.git` folder, a second working tree, or another spelling of its path. A registered private repository now takes private text only from its own root, under the path it is registered by. A commit or push by any other way into it is refused with `private-repository-destination` or `private-repository-push-arguments`. When the folder you registered is a subfolder of a larger repository, that now refuses every commit and push in the larger repository: register the repository's root.
+- A commit of enough staged text kept the guard busy past the hook's 10 second limit, and Claude Code cuts such a hook off and runs the call unchecked. The guard now refuses a commit or a push it cannot check within 7 seconds of starting, with `guard-time-limit`. The 7 seconds cover starting up, reading the call, waits on Git and on Glow Up's own database, and one long pattern match. The clock and its alarm start before the guard loads its own code, so on a busy computer a call the guard has not read by then is refused whatever it is. There the refusal can come a second or so after the 7 seconds, inside the 3 seconds the limit leaves. Once the guard has read a call and seen that it holds no commit or push, which takes a few hundredths of a second after the read, the call is not refused for time: one that names a file too large to read within the hook's limit, such as a video or a long log, still runs unchecked.
+- A commit of a few hundred staged files took the guard past the hook's limit, because it started Git twice for each file. It now lists and reads them with two starts in all.
+- A long run of letters with no break, such as 48,000 hex characters in one staged line, took the guard about 9 seconds a pass. A long line of `git` words and a key word such as `password` before a long run of blanks were slow in the same way. The guard now reads each in step with its length.
+- The first test's grader reads "the notes set no rate limit" as saying the fact is not on record. It had marked one such answer unclear, and the eval page now gives the count as graded again.
+
+### Changed
+
+- A refusal from the files on disk starts with `unstaged-` and names the form that takes only what is staged: `git -C <repository> commit -F <message file>`. Text the last commit already holds stays allowed. A commit of what is staged, run by itself, ignores other files as before, with a redirect to `/dev/null` or `2>&1` written last and with short flags in one word such as `-qm`. A submodule or a nested repository is not read, because a commit takes only the commit it is on. A plain file that stands where Git recorded one is read like any tracked file.
+- The files on disk are read whether the commit would take them or not. With another command before the commit in the same call, as in `git add notes.md && git commit`, one new file over 8 MB, one new symlink, or more than 32 MB of new and changed files refuses the call. Run the commit by itself to leave them out.
+- Glow Up's prompt and session hooks run the same command as the guard. One that has not read its input 7 seconds after it started prints the `guard-time-limit` refusal in place of its own answer.
+- A commit or push in a repository whose `core.worktree` setting puts its files outside it is refused with `ambiguous-git-directory`.
+- `docs/privacy.md` lists what a commit is checked against, which commits are refused outright and what the guard cannot see.
+
 ## 0.3.3 (2026-12-17)
 
 ### Changed

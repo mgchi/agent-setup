@@ -4,8 +4,10 @@ import base64
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from collections.abc import Callable
 from pathlib import Path
@@ -14,7 +16,7 @@ from unittest.mock import patch
 from urllib.parse import quote
 
 from disclosure import DisclosureError, build_index
-from tool_privacy import guard, head_matches, staged, staged_commands, verified_private_repository
+from tool_privacy import guard, head_matches, sends, staged, staged_commands, verified_private_repository
 
 
 class ToolPrivacyTests(unittest.TestCase):
@@ -614,6 +616,589 @@ class PlainLocalFileTests(unittest.TestCase):
         self.assertEqual(guard(self.index, self.repo, "Bash", {"command": commit}), "")
         self.git("add", "fresh.md")
         self.assertIn("private-context", guard(self.index, self.repo, "Bash", {"command": commit}))
+
+
+class WhatACommitTakesTests(unittest.TestCase):
+    """A commit is checked against everything its call could put in it, from any folder of the repository."""
+
+    git = ToolPrivacyTests.git
+    hint = "git -C <repository> commit -F <message file>"
+
+    def setUp(self) -> None:
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name).resolve()
+        self.context = self.root / "context"
+        self.context.mkdir()
+        self.words = made_up("contextnote", 40)
+        (self.context / "note.md").write_text(self.words)
+        self.index = build_index(self.context)
+        self.repo = self.root / "repo"
+        (self.repo / "folder").mkdir(parents=True)
+        self.git("init", "-q")
+        for name in ("tracked.md", "folder/inner.md"):
+            (self.repo / name).write_text("My own notes.\n")
+        self.git("add", "-A")
+        self.save("Fixture")
+        self.message = self.root / "message.txt"
+        self.message.write_text("docs: notes\n")
+        self.named = f"git -C {shlex.quote(str(self.repo))} commit"
+
+    def save(self, message: str) -> None:
+        self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                 "-c", "core.hooksPath=/dev/null", "commit", "-qm", message)
+
+    def answer(self, command: str, folder: str = "") -> str:
+        return guard(self.index, self.repo / folder, "Bash", {"command": command})
+
+    def assert_refused_with_the_form(self, category: str, commands: list[str], folder: str = "") -> None:
+        for command in commands:
+            with self.subTest(command=command):
+                refused = self.answer(command, folder)
+                self.assertIn(category, refused)
+                self.assertIn(self.hint, refused)
+                self.assertNotIn(self.words, refused)
+
+    def test_a_commit_from_a_subfolder_checks_what_is_staged(self) -> None:
+        for name in ("fresh.md", "folder/fresh.md"):
+            (self.repo / name).write_text(self.words)
+            self.git("add", name)
+            for command, folder in (("git commit -m Public", "folder"), ("git -C folder commit -m Public", ""),
+                                    ("git push", "folder")):
+                with self.subTest(name=name, command=command):
+                    self.assertIn("private-context", self.answer(command, folder))
+            with self.subTest(name=name), self.assertRaisesRegex(DisclosureError, "private-context"):
+                staged(self.index, self.repo / "folder")
+            self.git("reset", "-q")
+
+    def test_a_subfolder_commit_allows_text_the_last_commit_holds_anywhere(self) -> None:
+        (self.repo / "tracked.md").write_text(self.words)
+        self.git("add", "tracked.md")
+        self.save("Holds the words")
+        (self.repo / "folder" / "copy.md").write_text(self.words + "\nMy own line.\n")
+        self.git("add", "folder/copy.md")
+        self.assertEqual(self.answer("git commit -m Public", "folder"), "")
+
+    def test_a_commit_that_stages_on_its_own_checks_tracked_files_on_disk(self) -> None:
+        (self.repo / "tracked.md").write_text(self.words)
+        self.assert_refused_with_the_form("private-context", ["git commit -a -m Public", "git commit -am Public"])
+        # `&>` sends both outputs elsewhere, and the options after it are still the commit's.
+        self.assert_refused_with_the_form("private-context", [
+            "git commit -m Public &>/dev/null -a", "git commit -m Public &>>log.txt -a", "git commit -m Public &> /dev/null -a",
+            "git commit -m Public 2>&1 -a", "git commit -m Public >&2 -a", "git commit -m Public -a 2>&1",
+            # Inside quotes the same letters are part of a name the commit takes.
+            "git commit -m Public 'tracked.md 2>&1'"])
+        # Named from another folder, so the file reaches the guard only through what the commit takes.
+        self.assert_refused_with_the_form("private-context", [
+            f"{self.named} --all -F {shlex.quote(str(self.message))}", f"{self.named} -qam Public",
+            # No word follows these for the guard to take as a named path.
+            f"{self.named} -amPublic", f"{self.named} -qa --amend --no-edit",
+            # A key's name may follow -S in the same word, and a message may follow -m.
+            f"{self.named} -Sm tracked.md -m Public", f"{self.named} -qma Public tracked.md",
+            f"{self.named} -m Public tracked.md '2>&1'",
+            f"{self.named} --amend -a --no-edit", f"{self.named} -m Public tracked.md",
+            f"{self.named} -m Public -- tracked.md", f"{self.named} -i tracked.md -m Public",
+            f"{self.named} --only tracked.md -m Public", f"{self.named} -p -m Public",
+            f"{self.named} --pathspec-from-file=list.txt -m Public", f"{self.named} --unknown-option -m Public",
+        ], folder="..")
+
+    def test_a_commit_of_what_is_staged_leaves_other_files_alone(self) -> None:
+        (self.repo / "tracked.md").write_text(self.words)
+        (self.repo / "scratch.md").write_text(self.words)
+        for command in ("git commit -m Public", f"{self.named} -F {shlex.quote(str(self.message))}",
+                        "git commit --amend --no-edit", "git commit -q -m Public --no-verify",
+                        "git commit --message=Public --date=now", "git commit -m -a", "git commit -m Public && git push",
+                        "git commit -m Public; git status", "git push", "git push && git commit -m Public",
+                        "git status && git push", "git push 2>&1 && git commit -m Public", "git push >&2; git commit -m Public",
+                        # Output sent elsewhere stages nothing, and neither do short flags written as one word.
+                        "git commit -m Public 2>&1", "git commit -m Public 2>&1 | tail -3", "git commit -m Public >/dev/null 2>&1",
+                        "git commit -m Public &> /dev/null", "git commit -m Public 2>/dev/null < /dev/null",
+                        "git commit -qm Public", "git commit -nqsm Public", "git commit -vmPublic",
+                        f"{self.named} -qF {shlex.quote(str(self.message))}"):
+            with self.subTest(command=command):
+                self.assertEqual(self.answer(command), "")
+
+    def test_a_commit_that_stages_on_its_own_leaves_new_files_alone(self) -> None:
+        (self.repo / "scratch.md").write_text(self.words)
+        (self.repo / "tracked.md").write_text("My own notes, with one more line.\n")
+        for command in ("git commit -a -m Public", "git commit -m Public tracked.md"):
+            with self.subTest(command=command):
+                self.assertEqual(self.answer(command), "")
+
+    def test_a_commit_after_another_command_checks_new_and_changed_files(self) -> None:
+        (self.repo / "scratch.md").write_text(self.words)
+        self.assert_refused_with_the_form("private-context", [
+            "git add -A && git commit -m Public", "git add . ; git commit -m Public", "git add -A\ngit commit -m Public",
+            "git status && git commit -m Public && git push", "(git add -A; git commit -m Public)"])
+        (self.repo / "scratch.md").unlink()
+        (self.repo / "tracked.md").write_text(self.words)
+        self.assert_refused_with_the_form("private-context", ["git add -u && git commit -m Public"])
+
+    def test_text_the_last_commit_holds_is_not_new_on_disk(self) -> None:
+        (self.repo / "tracked.md").write_text(self.words)
+        self.git("add", "tracked.md")
+        self.save("Holds the words")
+        (self.repo / "tracked.md").write_text(self.words + "\nOne more line of my own.\n")
+        (self.repo / "folder" / "copy.md").write_text(self.words)
+        for command in ("git commit -a -m Public", "git add -A && git commit -m Public"):
+            with self.subTest(command=command):
+                self.assertEqual(self.answer(command), "")
+
+    def test_a_file_whose_last_version_holds_the_text_commits_where_the_whole_tree_is_too_big(self) -> None:
+        (self.repo / "tracked.md").write_text(self.words)
+        self.git("add", "tracked.md")
+        self.save("Holds the words")
+        (self.repo / "tracked.md").write_text(self.words + "\nOne more line of my own.\n")
+        self.git("add", "tracked.md")
+        with patch("tool_privacy.MAX_HEAD_BYTES", 1):
+            self.assertEqual(self.answer("git commit -m Public"), "")
+            # A copy in another file needs the whole tree, which this limit keeps the guard from reading.
+            (self.repo / "folder" / "copy.md").write_text(self.words)
+            self.git("add", "folder/copy.md")
+            self.assertIn("git-scan-limit", self.answer("git commit -m Public"))
+
+    def test_a_commit_or_push_written_across_lines_is_refused_with_the_form(self) -> None:
+        (self.repo / "fresh.md").write_text(self.words)
+        self.git("add", "fresh.md")
+        self.assert_refused_with_the_form("ambiguous-git-command", [
+            "git \\\ncommit -m Public", f"{self.named[:-7]} \\\n  commit -m Public", "git --no-pager \\\n  commit -m Public",
+            "git commit \\\n  -m Public", "true && git \\\n commit -m Public", "git \\\npush",
+            # A comment ends at its line break, so the shell runs the commit on the next line.
+            "# note\\\ngit commit -m Public", "echo done # note\\\ngit push",
+            "# note\\\ngit \\\n commit -m Public", "echo done # note\\\ngit com\\\nmit -m Public",
+            # Inside single quotes the backslash and the break stay, and the command goes on past them.
+            "git -c core.pager='a\\\nb' commit -m Public"])
+        self.assertEqual(self.answer("git status \\\n  --short"), "")
+
+    def test_a_staged_name_that_reads_as_a_pathspec_is_checked(self) -> None:
+        (self.repo / ":note.md").write_text(self.words)
+        self.git("add", "--", ":(literal):note.md")
+        self.assertIn("private-context", self.answer("git commit -m Public"))
+
+    def test_a_staged_file_the_scan_cannot_find_refuses_the_commit(self) -> None:
+        (self.repo / "fresh.md").write_text("My own notes, staged and then lost.\n")
+        self.git("add", "fresh.md")
+        name = self.git("rev-parse", ":fresh.md").decode().strip()
+        (self.repo / ".git" / "objects" / name[:2] / name[2:]).unlink()
+        self.assertIn("git-scan-incomplete", self.answer("git commit -m Public"))
+
+    def test_staged_text_that_git_hands_over_cut_short_refuses_the_commit(self) -> None:
+        (self.repo / "fresh.md").write_text("My own notes. " * 40)
+        self.git("add", "fresh.md")
+        stand_in = self.root / "bin"
+        stand_in.mkdir()
+        real = shlex.quote(shutil.which("git") or "git")
+        # A Git that ends partway through a staged file.
+        (stand_in / "git").write_text(f'#!/bin/sh\ncase " $* " in\n*" cat-file "*) {real} "$@" | head -c 80 ;;\n'
+                                      f'*) exec {real} "$@" ;;\nesac\n')
+        (stand_in / "git").chmod(0o755)
+        with patch.dict(os.environ, {"PATH": f"{stand_in}{os.pathsep}{os.environ['PATH']}"}):
+            self.assertIn("git-scan-incomplete", self.answer("git commit -m Public"))
+
+    def test_a_staged_file_over_the_size_limit_refuses_the_commit(self) -> None:
+        (self.repo / "fresh.md").write_text("My own notes. " * 300)
+        self.git("add", "fresh.md")
+        with patch("tool_privacy.MAX_BLOB", 3000):
+            self.assertIn("git-scan-limit", self.answer("git commit -m Public"))
+
+    def test_a_staged_rename_is_read_as_the_new_file(self) -> None:
+        self.git("mv", "tracked.md", "moved.md")
+        self.assertEqual(self.answer("git commit -m Public"), "")
+        (self.repo / "zebra.md").write_text(self.words)
+        self.git("add", "zebra.md")
+        self.assertIn("private-context", self.answer("git commit -m Public"))
+
+    def test_a_staged_change_to_a_tracked_file_is_checked(self) -> None:
+        (self.repo / "tracked.md").write_text(self.words)
+        self.git("add", "tracked.md")
+        self.assertIn("private-context", self.answer("git commit -m Public"))
+
+    def name_of(self, revision: str) -> str:
+        return self.git("rev-parse", revision).decode().strip()
+
+    def test_a_staged_file_swapped_with_git_replace_is_read_as_it_is_stored(self) -> None:
+        (self.repo / "plain.md").write_text("My own notes, shown in place of the staged ones.\n")
+        (self.repo / "fresh.md").write_text(self.words)
+        self.git("add", "plain.md", "fresh.md")
+        # Git now shows the plain text for the staged file. A commit and a push still take the file itself.
+        self.git("replace", self.name_of(":fresh.md"), self.name_of(":plain.md"))
+        self.assertIn("private-context", self.answer("git commit -m Public"))
+
+    def test_a_last_commit_swapped_with_git_replace_does_not_make_staged_text_old(self) -> None:
+        # Of one length, so the text shown for the last commit's file has the size Git lists for it.
+        (self.repo / "tracked.md").write_text(("My own notes. " * 60)[:len(self.words)])
+        self.git("add", "tracked.md")
+        self.save("Plain")
+        (self.repo / "tracked.md").write_text(self.words)
+        self.git("add", "tracked.md")
+        self.git("replace", self.name_of("HEAD:tracked.md"), self.name_of(":tracked.md"))
+        self.assertIn("private-context", self.answer("git commit -m Public"))
+
+    def test_a_last_commit_swapped_for_one_that_holds_the_staged_files_still_lists_them(self) -> None:
+        (self.repo / "fresh.md").write_text(self.words)
+        self.git("add", "fresh.md")
+        other = self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                         "commit-tree", self.git("write-tree").decode().strip(), "-m", "Other").decode().strip()
+        # Beside this commit nothing looks staged. The next commit still adds the file to the real last commit.
+        self.git("replace", "HEAD", other)
+        self.assertIn("private-context", self.answer("git commit --allow-empty -m Public"))
+
+    def git_starts(self, command: str) -> int:
+        """How many times an allowed call starts Git."""
+        start, starts = subprocess.Popen, []
+
+        def counted(command_line: list[str], *arguments: object, **options: object) -> subprocess.Popen:
+            starts.append(command_line)
+            return start(command_line, *arguments, **options)
+
+        with patch("tool_privacy.subprocess.Popen", side_effect=counted):
+            self.assertEqual(self.answer(command), "")
+        return len(starts)
+
+    def test_many_staged_files_start_git_no_more_often_than_a_few(self) -> None:
+        def stage(count: int) -> None:
+            for number in range(count):
+                (self.repo / f"page{number:03d}.md").write_text(f"My own page {number}.\n")
+            self.git("add", "-A")
+
+        stage(3)
+        few = self.git_starts("git commit -m Public")
+        stage(40)
+        # A start for each file takes a commit of a few hundred files past the hook's time limit.
+        self.assertEqual(self.git_starts("git commit -m Public"), few)
+        (self.repo / "page039.md").write_text(self.words)
+        self.git("add", "page039.md")
+        self.assertIn("private-context", self.answer("git commit -m Public"))
+
+    def test_a_link_on_disk_refuses_as_a_staged_link_does(self) -> None:
+        (self.repo / "link.md").symlink_to(self.repo / "tracked.md")
+        self.assert_refused_with_the_form("unstaged-linked-file", ["git add -A && git commit -m Public"])
+        self.git("add", "link.md")
+        self.assertIn("linked-or-unmerged-staged-file", self.answer("git commit -m Public"))
+
+    def test_files_on_disk_have_size_and_time_limits(self) -> None:
+        for name in ("tracked.md", "folder/inner.md"):
+            (self.repo / name).write_text("My own notes. " * 250)
+        for limit, size in (("MAX_BLOB", 3000), ("MAX_HEAD_BYTES", 6000)):
+            with self.subTest(limit=limit), patch("tool_privacy." + limit, size):
+                self.assert_refused_with_the_form("git-scan-limit", ["git commit -a -m Public"])
+        with patch("tool_privacy.time.monotonic", side_effect=[0.0, 5.0]):
+            self.assert_refused_with_the_form("git-scan-time-limit", ["git commit -a -m Public"])
+
+    def nested_repository(self) -> Path:
+        nested = self.repo / "nested"
+        nested.mkdir()
+        (nested / "inner.md").write_text(self.words)
+        self.commit_inside(nested, "init")
+        return nested
+
+    def commit_inside(self, nested: Path, step: str) -> None:
+        identity = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "core.hooksPath=/dev/null"]
+        if step == "init":
+            subprocess.run(["git", "-C", str(nested), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(nested), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(nested), *identity, "commit", "-qm", step], check=True)
+
+    def test_a_working_folder_set_outside_the_repository_is_refused_with_the_form(self) -> None:
+        (self.repo / "fresh.md").write_text(self.words)
+        self.git("add", "fresh.md")
+        other = self.root / "other"
+        (other / "inside").mkdir(parents=True)
+        subprocess.run(["git", "-C", str(other), "init", "-q"], check=True)
+        (self.root / "plain").mkdir()
+        # Git names such a folder as the top, and a scan run there would read another repository or none.
+        for folder in (other / "inside", self.root / "plain"):
+            with self.subTest(folder=folder.name):
+                self.git("config", "core.worktree", str(folder))
+                self.assert_refused_with_the_form("ambiguous-git-directory", ["git commit -m Public", "git push"])
+
+    def test_a_forced_add_before_a_commit_is_refused_with_the_form(self) -> None:
+        (self.repo / ".gitignore").write_text("aside/\n")
+        (self.repo / "aside").mkdir()
+        (self.repo / "aside" / "note.md").write_text(self.words)
+        self.assertEqual(self.answer("git commit -m Public && git add -f aside"), "")
+        self.assertEqual(self.answer("git add aside -- -f && git commit -m Public"), "")
+        # Git ignores the file, so the files-on-disk listing leaves it out and only the staged check can read it.
+        self.assert_refused_with_the_form("ambiguous-git-command", [
+            "git add -f aside && git commit -m Public", "git add --force aside; git commit -m Public",
+            "git add -Af && git commit -m Public", "git stage aside --forc && git commit -m Public",
+            "git add -f aside && git rebase --continue",
+            f"git -C {shlex.quote(str(self.repo))} add -f . && {self.named} -m Public"])
+        self.git("add", "-f", "aside/note.md")
+        self.assertIn("private-context", self.answer("git commit -m Public"))
+
+    def test_a_change_of_folder_before_a_commit_is_refused_with_the_form(self) -> None:
+        self.assert_refused_with_the_form("ambiguous-git-directory", [
+            "pushd folder && git commit -m Public", "pushd folder; git commit -am Public; popd",
+            "chdir folder && git push", "popd && git commit -m Public"])
+
+    def test_a_commit_the_guard_cannot_read_beside_one_it_can_is_refused_with_the_form(self) -> None:
+        (self.repo / "tracked.md").write_text(self.words)
+        self.assert_refused_with_the_form("ambiguous-git-command", [
+            "(git commit -am Public) && git push", "git commit --allow-empty -m First && (git commit -am Public)",
+            "git commit --allow-empty -m First && ((/usr/bin/git commit -am Public))",
+            "cat <(git commit -am Public) && git push",
+            # zsh runs a group in braces written without spaces.
+            "git commit --allow-empty -m First && {git commit -am Public}",
+            "git commit --allow-empty -m First && ({git commit -am Public})",
+            "git commit --allow-empty -m First && {(git commit -am Public)}"])
+        # A word that only holds the letters is another program or a path, and the commit beside it is checked.
+        (self.repo / "tracked.md").write_text("My own notes, with one more line.\n")
+        for command in ("ls .git/hooks/pre-push; git commit -am Public", "git-lfs push origin main; git commit -am Public",
+                        "echo push; git status"):
+            with self.subTest(command=command):
+                self.assertEqual(self.answer(command), "")
+
+    def private_repository(self, folder: Path) -> None:
+        """Register `folder` as a private repository that GitHub confirms, with private words staged in it."""
+        self.git("remote", "add", "origin", "git@github.com:example/private-notes.git")
+        self.index.private_github_repositories[str(folder)] = "example/private-notes"
+        (self.repo / "folder" / "fresh.md").write_text(self.words)
+        self.git("add", "folder/fresh.md")
+        real_run = subprocess.run
+
+        def run(argv, **kwargs):
+            if argv[:2] == ["gh", "api"]:
+                return subprocess.CompletedProcess(argv, 0, "true\n", "")
+            return real_run(argv, **kwargs)
+
+        confirmed = patch("tool_privacy.subprocess.run", side_effect=run)
+        confirmed.start()
+        self.addCleanup(confirmed.stop)
+
+    def test_a_private_repository_takes_private_text_from_its_own_root_alone(self) -> None:
+        self.private_repository(self.repo)
+        sends = ("git commit -m Private", "git push", "git push -u origin main")
+        for command in sends:
+            with self.subTest(command=command, folder="the root"):
+                self.assertEqual(self.answer(command), "")
+        link = self.root / "link"
+        link.symlink_to(self.repo, target_is_directory=True)
+        # A link to the root and a subfolder are other working folders, and so is either one named with -C.
+        for folder in (link, self.repo / "folder", link / "folder"):
+            for command in sends:
+                with self.subTest(command=command, folder=folder.relative_to(self.root)):
+                    self.assertIn("private-repository-destination", guard(self.index, folder, "Bash", {"command": command}))
+            with self.subTest(folder=folder.relative_to(self.root)), self.assertRaisesRegex(DisclosureError, "private-repository-destination"):
+                staged(self.index, folder)
+            self.assertIn("private-repository-", guard(self.index, folder, "Bash", {"command": "git push other main"}))
+        self.assertIn("private-repository-destination", self.answer("git -C folder commit -m Private"))
+
+    def test_a_private_repository_spelled_in_another_letter_case_is_refused(self) -> None:
+        spelled = self.root / "REPO"
+        if not spelled.exists():
+            self.skipTest("This disk tells letter cases apart, so the other spelling names no folder.")
+        self.private_repository(self.repo)
+        for command in ("git commit -m Private", "git push"):
+            with self.subTest(command=command):
+                self.assertIn("private-repository-destination", guard(self.index, spelled, "Bash", {"command": command}))
+
+    def test_a_private_folder_inside_a_larger_repository_is_refused(self) -> None:
+        self.private_repository(self.repo / "folder")
+        for command in ("git commit -m Private", "git push"):
+            with self.subTest(command=command):
+                self.assertIn("private-repository-destination", self.answer(command, "folder"))
+
+    def test_a_file_where_a_nested_repository_was_is_read_from_disk(self) -> None:
+        nested = self.nested_repository()
+        self.git("add", "nested")
+        self.save("Pointer")
+        shutil.rmtree(nested)
+        # The index still holds a pointer there, and the commit takes the file's text in its place.
+        nested.write_text(self.words)
+        self.assert_refused_with_the_form("private-context", ["git commit -a -m Public", "git add -A && git commit -m Public"])
+
+    def test_quotes_and_backslashes_inside_the_words_do_not_hide_a_commit(self) -> None:
+        (self.repo / "fresh.md").write_text(self.words)
+        self.git("add", "fresh.md")
+        for command in ("g\\it commit -m Public", "git c\\ommit -m Public", "git comm''it -m Public", "'g'it \"comm\"it -m Public",
+                        '"git" commit -m Public', "gi\"\"t pu\\sh", "\\git commit -m Public"):
+            with self.subTest(command=command):
+                self.assertIn("private-context", self.answer(command))
+
+    def test_a_long_line_is_read_in_step_with_its_length(self) -> None:
+        started = time.monotonic()
+        staged_commands(self.index, self.repo, ["echo " + "git " * 30000])
+        with self.assertRaisesRegex(DisclosureError, "ambiguous-git-command"):
+            staged_commands(self.index, self.repo, ["echo " + "git " * 30000 + "commit"])
+        # A pattern that starts over at every `git` on the line takes ten seconds here.
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_a_nested_repository_or_a_moved_submodule_does_not_stop_a_commit(self) -> None:
+        nested = self.nested_repository()
+        (self.repo / "new.md").write_text("My own notes.\n")
+        # Git records only the commit a nested repository is on, so none of its text can enter the commit.
+        self.assertEqual(self.answer("git add new.md && git commit -m Public"), "")
+        self.git("add", "nested", "new.md")
+        self.save("Pointer")
+        (nested / "inner.md").write_text(self.words + "\nOne more line.\n")
+        self.commit_inside(nested, "moved")
+        (self.repo / "tracked.md").write_text("My own notes, with one more line.\n")
+        for command in ("git commit -a -m Public", "git add -A && git commit -m Public"):
+            with self.subTest(command=command):
+                self.assertEqual(self.answer(command), "")
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads every file")
+    def test_a_file_the_guard_cannot_read_refuses_with_the_form(self) -> None:
+        locked = self.repo / "locked.md"
+        locked.write_text("My own notes.\n")
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o600)
+        self.assert_refused_with_the_form("unstaged-git-scan-failed", ["git add -A && git commit -m Public"])
+
+    def test_finishing_a_merge_rebase_or_pick_checks_what_is_staged(self) -> None:
+        finishes = ("git merge --continue", "git rebase --continue", "git cherry-pick --continue", "git revert --continue",
+                    "git am --continue", "git am --resolved", "git rebase --cont", "command git rebase --continue",
+                    f"git -C {shlex.quote(str(self.repo))} rebase --continue", "git rebase --con''tinue", "git rebase --c''ontinue",
+                    "git rebase '--continue'")
+        # Going on commits what is staged and nothing more, so a tracked file changed on disk is left alone.
+        (self.repo / "folder" / "inner.md").write_text(self.words)
+        for command in finishes:
+            with self.subTest(command=command, staged="my own text"):
+                self.assertEqual(self.answer(command), "")
+        (self.repo / "fresh.md").write_text(self.words)
+        self.assert_refused_with_the_form("private-context", ["git add -A && git rebase --continue"])
+        self.assert_refused_with_the_form("ambiguous-git-directory", ["cd folder && git rebase --continue"])
+        # Only the commands known to stop and go on are read this way.
+        self.assert_refused_with_the_form("ambiguous-git-command", ["git frob --continue"])
+        self.git("add", "fresh.md")
+        for command in finishes:
+            with self.subTest(command=command):
+                self.assertIn("private-context", self.answer(command))
+        # Options that only start with the same letters, and steps that commit nothing staged, are left alone.
+        for command in ("git rebase --abort", "git rebase --skip", "git merge side", "git branch --contains main",
+                        "git clone --config core.pager=cat elsewhere", "git checkout --conflict=merge tracked.md"):
+            with self.subTest(command=command):
+                self.assertEqual(self.answer(command), "")
+
+    def test_a_step_that_goes_on_does_not_stand_in_for_a_commit_the_guard_cannot_read(self) -> None:
+        going_on = ("git merge --continue", "git rebase --continue", "git cherry-pick --continue", "git revert --con",
+                    "git am --resolved", "git am --continue")
+        # A commit or push the guard reads beside the step is checked as before, and so is a message that names the option.
+        for command in ("git rebase --continue && git push", "git merge --continue; git commit -m Public",
+                        "git commit -m 'Explain rebase --continue'"):
+            with self.subTest(command=command):
+                self.assertEqual(self.answer(command), "")
+        (self.repo / "tracked.md").write_text(self.words)
+        # With nothing stopped the step fails and the shell goes on to the next command, which zsh runs as a commit.
+        unread = ("git {commit,-am,Public}", "=git commit -am Public", "git {push,origin,main}", "git log --grep commit")
+        self.assert_refused_with_the_form("ambiguous-git-command", [f"{step}; {other}" for step in going_on for other in unread])
+
+    def test_a_message_file_is_read_from_the_folder_git_runs_in(self) -> None:
+        (self.repo / "words.txt").write_text(self.words)
+        (self.repo / "plain.txt").write_text("docs: notes\n")
+        # From the folder above, `words.txt` names nothing: Git reads it beside the repository's files.
+        for option in ("-F words.txt", "--file words.txt", "--file=words.txt", "--fil=words.txt", "-Fwords.txt", "-qF words.txt"):
+            for named in ("git -C repo commit", self.named):
+                with self.subTest(named=named, option=option):
+                    self.assertIn("private-context", guard(self.index, self.root, "Bash", {"command": f"{named} {option}"}))
+                    plain = f"{named} {option}".replace("words", "plain")
+                    self.assertEqual(guard(self.index, self.root, "Bash", {"command": plain}), "")
+        for command in ("git commit -Fwords.txt", "git commit --fil=words.txt", "git commit -qFwords.txt"):
+            with self.subTest(command=command):
+                self.assertIn("private-context", self.answer(command))
+        self.assertEqual(self.answer("git commit -F missing.txt"), "")
+
+    def test_a_folder_named_with_an_at_sign_is_the_one_checked(self) -> None:
+        other = self.root / "@repo"
+        other.mkdir()
+        subprocess.run(["git", "-C", str(other), "init", "-q"], check=True)
+        (other / "fresh.md").write_text(self.words)
+        subprocess.run(["git", "-C", str(other), "add", "fresh.md"], check=True)
+        for command in ("git -C @repo commit -m Public", "git -C@repo push"):
+            with self.subTest(command=command):
+                self.assertIn("private-context", guard(self.index, self.root, "Bash", {"command": command}))
+
+    def test_a_private_repository_reached_another_way_is_refused(self) -> None:
+        self.private_repository(self.repo)
+        tree = self.root / "tree"
+        self.git("worktree", "add", "-q", "-b", "side", str(tree))
+        store = self.repo / ".git"
+        folders = [store, store / "refs", tree]
+        # The same disk under its other name on macOS.
+        volume = Path("/System/Volumes/Data" + str(self.repo))
+        if volume.is_dir():
+            folders += [volume, volume / ".git"]
+        for folder in folders:
+            for command in ("git push", "git push elsewhere main", "git push -u origin main"):
+                with self.subTest(folder=folder, command=command):
+                    self.assertIn("private-repository-destination", guard(self.index, folder, "Bash", {"command": command}))
+        for command in ("git -C .git push elsewhere main", f"git -C {shlex.quote(str(tree))} push elsewhere main"):
+            with self.subTest(command=command):
+                self.assertIn("private-repository-destination", self.answer(command))
+        with self.assertRaisesRegex(DisclosureError, "private-repository-destination"):
+            staged(self.index, tree)
+
+    def test_more_ways_to_write_the_words_are_refused_with_the_form(self) -> None:
+        (self.repo / "fresh.md").write_text(self.words)
+        self.git("add", "fresh.md")
+        self.assert_refused_with_the_form("ambiguous-git-directory", [
+            "git comm$'i't -m Public", "git comm``it -m Public", "gi``t push",
+            "c''d folder && git commit -m Public", 'pu"sh"d folder && git commit -m Public',
+            # Each sets the repository the commit goes to, so what is staged here says nothing about it.
+            "export GI''T_DIR=elsewhere; git commit -m Public", 'export GI"T"_WORK_TREE=elsewhere; git commit -m Public',
+            "export GI\\T_DIR=elsewhere; git commit -m Public"])
+        self.git("reset", "-q")
+        # zsh runs the commands inside `=( )` first, whatever they stage.
+        self.assert_refused_with_the_form("ambiguous-git-command", [
+            "git commit -F =(true; git add -A; print Public)", "git commit -m Public -F <(git add -A)"])
+
+    def test_other_shell_tools_get_the_commit_check(self) -> None:
+        (self.repo / "fresh.md").write_text(self.words)
+        self.git("add", "fresh.md")
+        calls = (("Monitor", {"command": "git commit -m Public"}), ("shell", {"command": ["bash", "-lc", "git commit -m Public"]}),
+                 ("mcp__terminal__local_shell", {"command": "git push"}))
+        for tool, payload in calls:
+            with self.subTest(tool=tool):
+                self.assertIn("private-context", guard(self.index, self.repo, tool, payload))
+
+    def test_a_command_given_as_a_list_of_words_gets_the_commit_check(self) -> None:
+        def answer(*words: str) -> str:
+            return guard(self.index, self.repo, "shell", {"command": list(words)})
+
+        # Nothing private is staged yet. A shell's script is one of the words and is read as its own text.
+        for words in (("git", "commit", "-m", "Public"), ("bash", "-lc", "git commit -m Public"), ("git", "status")):
+            with self.subTest(words=words):
+                self.assertEqual(answer(*words), "")
+        (self.repo / "tracked.md").write_text(self.words)
+        # The second message reads as a command of its own, and the commit around it still takes the file.
+        for words in (("git", "commit", "-am", "Public"), ("git", "commit", "-m", "git push later", "-a")):
+            with self.subTest(words=words):
+                self.assertIn("unstaged-private-context", answer(*words))
+        self.git("add", "tracked.md")
+        for words in (("git", "commit", "-m", "Public"), ("git", "push"), ("/usr/bin/git", "commit", "-F", str(self.message))):
+            with self.subTest(words=words):
+                self.assertIn("private-context", answer(*words))
+        self.assertIn("private-context", guard(self.index, self.repo, "local_shell", {"cmd": ["git", "commit", "-m", "Public"]}))
+        # A word before `git` leaves the guard unable to place the commit, as it does in a command written on one line.
+        self.assertIn("ambiguous-git-command", answer("env", "git", "commit", "-m", "Public"))
+
+    def test_a_call_counts_as_a_send_when_the_commit_check_reads_it(self) -> None:
+        (self.repo / "fresh.md").write_text(self.words)
+        self.git("add", "fresh.md")
+        hidden = base64.b64encode(b"git commit --message Public words").decode()
+        checked = (("Bash", {"command": "git commit -m Public"}), ("Bash", {"command": "git push"}),
+                   ("Bash", {"command": "git status && git comm''it -m Public"}), ("Bash", {"command": "git \\\ncommit -m Public"}),
+                   ("Bash", {"command": "git rebase --continue"}), ("Bash", {"command": f"echo {hidden}"}),
+                   ("Monitor", {"command": "git commit -m Public"}), ("shell", {"command": ["git", "commit", "-m", "Public"]}),
+                   ("mcp__terminal__local_shell", {"cmd": ["git", "push"]}))
+        for tool, payload in checked:
+            with self.subTest(tool=tool, payload=payload):
+                self.assertRegex(guard(self.index, self.repo, tool, payload), "private-context|ambiguous-git-command")
+                self.assertTrue(sends(tool, payload))
+        # The staged file is still there, and none of these is a commit: the last holds the words in a tool that runs nothing.
+        left_alone = (("Bash", {"command": "git status"}), ("Bash", {"command": "ffmpeg -i clip.mov clip.mp4"}),
+                      ("shell", {"command": ["git", "status"]}), ("Read", {"file_path": str(self.repo / "tracked.md")}),
+                      ("Write", {"file_path": str(self.repo / "plan.md"), "content": "git commit -m Public"}))
+        for tool, payload in left_alone:
+            with self.subTest(tool=tool, payload=payload):
+                self.assertEqual(guard(self.index, self.repo, tool, payload), "")
+                self.assertFalse(sends(tool, payload))
+        # The guard refuses a call it cannot read, so each counts: one too large, and one whose text is half a character.
+        for unread, category in (("x" * (9 * 1024 * 1024), "argument-scan-limit"), (chr(0xD800), "tool-validation")):
+            with self.subTest(category=category):
+                self.assertIn(category, guard(self.index, self.repo, "Read", {"file_path": unread}))
+                self.assertTrue(sends("Read", {"file_path": unread}))
 
 
 if __name__ == "__main__":

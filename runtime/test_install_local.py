@@ -11,6 +11,7 @@ from unittest.mock import call, patch
 import tomlkit
 
 import install_local
+from agent_context import GUARD_SECONDS
 from context_store import Capture, Cooldown, Memory, Project, Settings, Store, atomic_text, digest
 from install_local import PreferenceSeed, build_plan, import_preferences, install, load_seed, managed_section
 from team_runtime import ADVISER_DEFAULTS
@@ -57,6 +58,13 @@ class InstallTests(unittest.TestCase):
         installed = [command for command in commands if '/.local/bin/' in command]
         self.assertTrue(installed)
         self.assertTrue(all(command.startswith(f'{earlier} hook ') for command in installed))
+
+    def test_the_guard_answers_before_the_hook_is_cut_off(self) -> None:
+        install(self.home)
+        for document in (self.claude, self.hooks):
+            with self.subTest(document=document.name):
+                guard = json.loads(document.read_text())['hooks']['PreToolUse'][-1]['hooks'][0]
+                self.assertGreaterEqual(guard['timeout'] - GUARD_SECONDS, 2)
 
     def test_install_preserves_models_hooks_comments_and_rules(self) -> None:
         result = install(self.home, seed_path=self.seed_path)

@@ -1,6 +1,7 @@
 """Synthetic disclosure checks at streaming boundaries."""
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -57,6 +58,34 @@ class DisclosureTests(unittest.TestCase):
     def test_long_unfinished_token_is_bounded(self) -> None:
         with self.assertRaisesRegex(DisclosureError, "scan-limit"):
             self.index.scan("z" * (MAX_TOKEN + 1))
+
+    def test_a_long_run_without_a_break_is_read_in_step_with_its_length(self) -> None:
+        run = "0123456789abcdef" * 3000
+        started = time.monotonic()
+        self.index.scan(run + "\n")
+        # Just enough private words to count, the last of them where the text ends.
+        with self.assertRaisesRegex(DisclosureError, "private-context"):
+            self.index.scan(run + "\n" + " ".join(self.phrase.split()[:24]))
+        # A search that starts over at every letter of the run takes eight seconds for each scan here.
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_a_key_word_before_a_long_blank_run_is_read_in_step_with_its_length(self) -> None:
+        started = time.monotonic()
+        self.index.scan("pass" + "word" + " " * 48000 + "x")
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_a_credential_assignment_is_found_however_it_is_spaced_and_quoted(self) -> None:
+        name, value = "pass" + "word", "v" * 16
+        for text in (f"{name}={value}", f"{name} = {value}", f"{name}:\t{value};", f'"{name}" : "{value}"',
+                     f"{name}  \"  =  '{value}'", f"{name} =\n{value}", f"api_key={value},", f"API-KEY: {value}\n",
+                     f"client_secret = {value}\nnext", f"aws_secret_access_key={value}", f"refresh-token = '{value}'",
+                     f"{name}=={value}", f"{name}={value}{value}"):
+            with self.subTest(text=text), self.assertRaisesRegex(DisclosureError, "credential-assignment"):
+                self.index.scan(text)
+        # A shorter value, a value that ends in another character, or no sign between the two is not an assignment.
+        for text in (f"{name}={value[:15]}", f"{name}={value}!", f"{name} {value}", f"my{name}={value}", f"{name} '=' {value}"):
+            with self.subTest(text=text):
+                self.index.scan(text)
 
     def test_project_kernels_and_nested_topics_are_indexed(self) -> None:
         for relative in ("workspaces/example/context.md", "workspaces/example/projects/topic.md"):

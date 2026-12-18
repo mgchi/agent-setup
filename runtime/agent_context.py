@@ -1,19 +1,48 @@
 """Glow Up: local context, saved memory and tool-free advisers for a coding agent."""
 
+import os
+import signal
+import sys
+import time
+
+# The disclosure guard's time limit counts from here: under load the imports below take a share of it.
+STARTED = time.monotonic()
+# Claude Code cuts off a hook that outlasts the hook's own limit and runs the call unchecked,
+# so the guard answers before that limit.
+GUARD_SECONDS = 7.0
+OUT_OF_TIME = (b'{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", '
+               b'"permissionDecisionReason": "Local disclosure guard blocked this operation (guard-time-limit). '
+               b'The check ran out of time. Name fewer or smaller files in the call, or commit fewer files at a time."}}\n')
+
+
+def runs_hook(arguments: list[str]) -> bool:
+    """Whether the command line starts a hook, read before the parser is loaded."""
+    return (arguments[2:3] if arguments[:1] == ["--settings"] else arguments[:1]) == ["hook"]
+
+
+def refuse_before_ready(*_: object) -> None:
+    os.write(1, OUT_OF_TIME)
+    os._exit(0)
+
+
+# On a busy computer the imports below can outlast the limit, so a hook sets its alarm before them.
+if __name__ == "__main__" and runs_hook(sys.argv[1:]):
+    signal.signal(signal.SIGALRM, refuse_before_ready)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
+    signal.setitimer(signal.ITIMER_REAL, GUARD_SECONDS)
+
 import argparse
 import concurrent.futures
 import contextlib
 import hashlib
 import json
 import math
-import os
 import re
 import secrets
 import shlex
 import subprocess
-import sys
 import tempfile
-import time
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
@@ -31,13 +60,13 @@ from operating_config import ConfigError, change_config, show_config
 from repository_evidence import selected_files
 from team_runtime import ADVISER_DEFAULTS, FOLLOW_DEFAULT, Outcome, Provider, invoke, resolve_provider
 from disclosure import DisclosureError, DisclosureIndex, RawScanner, build_index, regular
-from tool_privacy import COMMANDS, denial, guard, installed_cli, staged
+from tool_privacy import COMMANDS, denial, guard, installed_cli, sends, staged
 from instruction_copies import export_instruction_bundle
 import migrate_local
 import turn_handoff
 import uninstall_local
 
-VERSION = "0.3.3"
+VERSION = "0.3.4"
 SETTINGS_PATH = Path.home() / ".config/agent-context/settings.json"
 SCRIPT = Path(__file__).resolve()
 CONTINUATION = "[context-workflow-checkpoint]"
@@ -1214,6 +1243,31 @@ def brief_status(store: Store, settings_path: Path, cwd: Path, client: str | Non
     return f"{label} Waiting for a project prompt. Send a normal request from a new {name} session in this project."
 
 
+def refuse_late(answered: threading.Lock) -> None:
+    if answered.acquire(blocking=False):
+        print(denial("guard-time-limit"), flush=True)
+        os._exit(0)
+
+
+def limit_hook(answered: threading.Lock) -> Callable[[], None]:
+    """Refuse once the guard's time is up, however the guard is busy. Returns the call that lifts the limit."""
+    left = max(GUARD_SECONDS - (time.monotonic() - STARTED), 0.001)
+    # A thread refuses while the guard waits on the database or on git. An alarm refuses while one long
+    # pattern match keeps every other thread from running.
+    late = threading.Timer(left, refuse_late, [answered])
+    before = signal.signal(signal.SIGALRM, lambda *_: refuse_late(answered))
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
+    signal.setitimer(signal.ITIMER_REAL, left)
+    late.start()
+
+    def lift() -> None:
+        late.cancel()
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+    return lift
+
+
 def hook(store: Store, settings_path: Path, event: HookInput, client: str) -> str:
     # A subagent's turns do not count against the chat's cap, so only the main agent hands off.
     handing, prompt_id = client == "claude" and not event.agent_id, event.prompt_id or ""
@@ -1424,6 +1478,8 @@ def main() -> int:
     options = parser().parse_args()
     if options.command == 'adviser' and options.adviser_command == 'set' and options.model is None and options.effort is None:
         parser().error('adviser set needs --model, --effort, or both')
+    # A hook gives one answer: the guard's own, or the refusal once its time is up.
+    answered = threading.Lock()
     try:
         if options.command == 'migrate':
             if options.restore:
@@ -1483,16 +1539,29 @@ def main() -> int:
                 advisers = set_adviser(options.settings, options.name, model=options.model, effort=options.effort, slug=options.project)
             print(advisers.model_dump_json(indent=2))
             return 0
+        if options.command == "hook":
+            # The limit starts before the input is read: until then nothing says which event this is.
+            lift = limit_hook(answered)
+            try:
+                raw = sys.stdin.read(262145)
+                if len(raw) > 262144:
+                    raise DisclosureError("oversized-hook-input")
+                event = HookInput.model_validate_json(raw)
+                # Only a commit or a push is refused for time: it sends what it takes. Any other call or event keeps
+                # the hook's whole limit, since refusing every slow call would block one that only names a large file.
+                if event.hook_event_name != "PreToolUse" or not sends(event.tool_name, event.tool_input):
+                    lift()
+                said = hook(Store(load_settings(options.settings)), options.settings, event, options.client)
+                if answered.acquire(blocking=False) and said:
+                    print(said)
+                return 0
+            finally:
+                lift()
         store = Store(load_settings(options.settings))
         if options.command == 'adapter':
             return run_adapter(store, options.name, options.arguments, options.cwd)
         output: BaseModel | str
-        if options.command == "hook":
-            raw = sys.stdin.read(262145)
-            if len(raw) > 262144:
-                raise DisclosureError("oversized-hook-input")
-            output = hook(store, options.settings, HookInput.model_validate_json(raw), options.client)
-        elif options.command == "worker":
+        if options.command == "worker":
             worker(store, options.run, options.phase, options.signature)
             return 0
         elif options.command in {"load", "begin"}:
@@ -1546,7 +1615,8 @@ def main() -> int:
         return 0
     except Exception as error:
         if options.command == "hook":
-            print(denial(error.category if isinstance(error, DisclosureError) else "hook-validation"))
+            if answered.acquire(blocking=False):
+                print(denial(error.category if isinstance(error, DisclosureError) else "hook-validation"))
             return 0
         if isinstance(error, ConfigError):
             print(str(error), file=sys.stderr)
