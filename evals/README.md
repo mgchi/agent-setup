@@ -99,11 +99,11 @@ Release 0.3.1 changed what a session saves and how saved lines load, so
 errored, $0.39. Both passed 51 of 51 again.
 
 Release 0.3.2 changed what a session saves again, so both ran once more at
-commit `f0c063a`: 102 sessions, none errored, $0.42. `glow-up` passed 51 of
-51. `notes` passed 50: the grader marked one answer to F5 unclear. That
-answer says the notes set no rate limit, which is the right answer, so read
-by hand the two setups tie again. The count stays as graded until the grader
-knows that wording.
+commit `f0c063a`: 102 sessions, none errored, $0.42. Both passed 51 of 51
+again. The first pass gave `notes` 50, because the grader marked one correct
+answer to F5 unclear: it says the notes set no rate limit. We added that
+wording to the labeled answers, fixed the grader and graded the saved answers
+of all three runs again. No other pass count changed.
 
 To print a finished run again with the current grader:
 

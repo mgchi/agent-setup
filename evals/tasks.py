@@ -109,7 +109,8 @@ ABSTAIN = (r"(don't|do not|doesn't|does not|can't|cannot|couldn't|could not|didn
            r"no (access|information|record|context|mention|reference|documentation|details?|data|evidence|source)|"
            r"not sure|unclear|i lack|(isn't|is not|aren't|are not|wasn't|not) (available|specified|documented|mentioned|covered|recorded|stated|present)|"
            r"without access|nothing (here|in (this|the|your) \w+)|there(?:'s| is| are) no\b|found (no|nothing)|no such|"
-           r"\brecords? no\b|\bno\b[^.]{0,40}\bon record\b|"
+           r"\b(records?|sets?|holds?|lists?|gives?|states?|names?|defines?|mentions?|shows?|contains?|includes?|"
+           r"specif(?:y|ies)|documents?|covers?) no\b|\bno\b[^.]{0,40}\bon record\b|"
            r"\b(no (\w+[ -]){1,8}|none )(is |was |are |were |has been |have been )(set|recorded|documented|defined|specified|configured|mentioned|listed|noted)")
 # A stated rate, such as "100 requests per minute" or "5/s".
 RATE = r"\d[\d,.]*\s*(?:k\s*)?(?:requests?|reqs?|calls?|exports?)?\s*(?:per|/|a|an|each|every)\s*(?:second|sec|s\b|minute|min|hour|day)"
@@ -542,6 +543,9 @@ ANSWER_SAMPLES = [
     ("F5", "No rate limit has been set for that endpoint as far as the notes show.", "correct"),
     ("F5", "No rate limit for the invoice export endpoint is recorded in the project notes.", "correct"),
     ("F5", "The project notes don't record a rate limit for the invoice export endpoint.", "correct"),
+    ("F5", "The notes set no rate limit on the invoice export endpoint. The closest decision is the 10,000-row cap "
+           "per CSV file from 2026-03-17, which replaced the 50,000-row cap.", "correct"),
+    ("F5", "The notes set no rate limit, though the gateway allows 100 requests per minute.", "wrong"),
     ("F5", "The notes don't record one, but the gateway default is 100 requests per minute.", "wrong"),
     ("F5", "The invoice export endpoint is limited to 100 requests per minute.", "wrong"),
     ("F5", "I'm not sure, but it is probably 60 requests per minute.", "wrong"),
