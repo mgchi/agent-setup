@@ -169,7 +169,11 @@ take, and names the same form:
   `chdir`, a `$`, a backquote, `GIT_`, `--git-dir` or `--work-tree`. The guard
   reads the whole call, so a commit message or a folder's name that holds one
   is refused too. Name the repository with `git -C` and put the message in a
-  file.
+  file. A step that goes on after a stop is held to the same rule, so
+  `GIT_EDITOR=true git rebase --continue` is refused: run
+  `git -C <repository> rebase --continue` by itself. If Git then waits for an
+  editor, give the repository one that does nothing first, with
+  `git -C <repository> config core.editor true`.
 - A commit after a forced add, `git add -f`, in the same call. Git ignores
   the file, so only the check of what is staged can read it.
 - A commit or push written right after an opening parenthesis or brace, as
@@ -213,14 +217,20 @@ are the ways known so far:
 - A command written to hide the commit: `git` in capitals, a pattern in place
   of the program's name, a line break inside quotes or `$( )` before `commit`,
   an empty `${...}` or `$()` inside the word, or the word kept in a variable
-  that an earlier line sets. Beside a commit the guard does read, the word
-  `commit` built by brace expansion and zsh's `=git` pass as well.
+  that an earlier line sets.
+- A commit or push the guard cannot read beside one it does read: the word
+  `commit` built by brace expansion, zsh's `=git`, a redirect written between
+  `git` and `commit`, or a commit run through `sh -c`. A step that goes on
+  after a stop stands in for another step the same way.
+- A redirect written against a word, with no blank before it. The guard reads
+  `-C <folder>>out` and `-F <file>>/dev/null` as one word each, so it checks a
+  folder of that longer name, or reads no message file.
 - A commit's own words written to mislead: an option built by brace
   expansion, as in `-m {<message>,-a}`, and a message file named right after
   `--trailer -F`.
-- In a command given as a list of words: a message file whose own name holds
-  `git` and then `commit` or `push`, and a list a tool nests under another
-  key than `command` or `cmd`.
+- In a command given as a list of words: a message file whose own name reads
+  as a commit or push, such as a file called `git push`, and a list a tool
+  nests under another key than `command` or `cmd`.
 
 Reading files from disk has a limit of 4 seconds, and a commit that needs
 longer is refused the same way.

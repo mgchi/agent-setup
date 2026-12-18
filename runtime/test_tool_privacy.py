@@ -949,6 +949,28 @@ class WhatACommitTakesTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(self.answer(command), "")
 
+    def test_a_commit_read_across_a_redirect_does_not_vouch_for_one_the_guard_cannot_read(self) -> None:
+        (self.repo / "tracked.md").write_text(self.words)
+        # In quotes the `&` of a redirect is part of a message. That commit, read whole, must not vouch for one
+        # beside it that zsh runs and the guard cannot read.
+        for read in ('git commit -m "Send output with &> to a file"', "git commit --dry-run -m 'a>&b'", "git commit -m 'a <& b'"):
+            for unread in ("git {commit,-am,Public}", "=git commit -am Public"):
+                for command in (f"{read}; {unread}", f"{read} && {unread}", f"{read}\n{unread}",
+                                f"git commit --dry-run -m Public; {unread}; echo 'a &> b'"):
+                    with self.subTest(command=command):
+                        self.assertIn("unparsed-command", self.answer(command))
+        # A folder written against `>&` is two words to a shell: the folder, and where the output goes.
+        decoy = self.root / "repo>&out"
+        decoy.mkdir()
+        for arguments in (["init", "-q"], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                                           "commit", "-q", "--allow-empty", "-m", "Fixture"]):
+            subprocess.run(["git", "-C", str(decoy), *arguments], check=True)
+        for command in ("git -C repo>&out commit -am Public", "git -C repo>&out commit -am Public; git status"):
+            with self.subTest(command=command):
+                refused = guard(self.index, self.root, "Bash", {"command": command})
+                self.assertIn("ambiguous-git-command", refused)
+                self.assertIn(self.hint, refused)
+
     def private_repository(self, folder: Path) -> None:
         """Register `folder` as a private repository that GitHub confirms, with private words staged in it."""
         self.git("remote", "add", "origin", "git@github.com:example/private-notes.git")
@@ -1050,7 +1072,7 @@ class WhatACommitTakesTests(unittest.TestCase):
         finishes = ("git merge --continue", "git rebase --continue", "git cherry-pick --continue", "git revert --continue",
                     "git am --continue", "git am --resolved", "git rebase --cont", "command git rebase --continue",
                     f"git -C {shlex.quote(str(self.repo))} rebase --continue", "git rebase --con''tinue", "git rebase --c''ontinue",
-                    "git rebase '--continue'")
+                    "git rebase '--continue'", "git rebase --continue 2>&1", "git merge --continue &>/dev/null")
         # Going on commits what is staged and nothing more, so a tracked file changed on disk is left alone.
         (self.repo / "folder" / "inner.md").write_text(self.words)
         for command in finishes:
@@ -1083,6 +1105,16 @@ class WhatACommitTakesTests(unittest.TestCase):
         # With nothing stopped the step fails and the shell goes on to the next command, which zsh runs as a commit.
         unread = ("git {commit,-am,Public}", "=git commit -am Public", "git {push,origin,main}", "git log --grep commit")
         self.assert_refused_with_the_form("ambiguous-git-command", [f"{step}; {other}" for step in going_on for other in unread])
+        self.assert_refused_with_the_form("ambiguous-git-command", [
+            f"{going_on[0]}{joint}{other}" for joint in (" && ", " || ", "\n", " | ") for other in unread])
+        for tool, payload in (("Monitor", {"command": f"{going_on[1]}; {unread[0]}"}),
+                              ("exec_command", {"cmd": ["zsh", "-c", f"{going_on[1]}; {unread[0]}"]}),
+                              ("shell", {"command": f"{going_on[1]}\n{unread[1]}"})):
+            with self.subTest(tool=tool, payload=payload):
+                self.assertIn("ambiguous-git-command", guard(self.index, self.repo, tool, payload))
+        # Written first, the unread command also runs before the step, so the refusal holds whatever is on disk.
+        (self.repo / "tracked.md").write_text("My own notes, with one more line.\n")
+        self.assert_refused_with_the_form("ambiguous-git-command", [f"{other}; {step}" for step in going_on[:2] for other in unread])
 
     def test_a_message_file_is_read_from_the_folder_git_runs_in(self) -> None:
         (self.repo / "words.txt").write_text(self.words)

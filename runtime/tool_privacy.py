@@ -741,6 +741,10 @@ OTHER_FOLDER = re.compile(rf"\b(?:{holding('cd')}|{holding('chdir')}|{holding('p
 GROUPED = re.compile(r'[({]+')
 # `&>` and `>&` send output elsewhere, so the words after them belong to the same command.
 BETWEEN_COMMANDS = re.compile(r'(?:[\n;|]|(?<![<>])&(?!>))+')
+# In quotes or against a word, a `&` beside `<` or `>` may not be the redirect it looks like.
+# So a text that holds one is read a second time with every `&` ending a command.
+EVERY_AMPERSAND = re.compile(r'[\n;|&]+')
+REDIRECT_AMPERSAND = re.compile(r'[<>]&|&>')
 # Output sent to the null device or to another output of the same command, written last. It stages nothing.
 SILENCED = re.compile(r'(?:\s+(?:[012]?(?:>>?|<)\s?/dev/null|&>>?\s?/dev/null|[12]?>&[12]))+\s*$')
 
@@ -758,6 +762,26 @@ def names_a_send(text: str, word: re.Pattern[str] = SEND_WORD) -> bool:
 def holds_a_send(text: str) -> bool:
     """Whether the text holds a commit or a push, with a line that ends in a backslash read as one with the next."""
     return names_a_send(text.replace('\\\n', '\0'))
+
+
+def git_commands(words: list[str], cwd: Path) -> Iterator[tuple[Path, list[str]]]:
+    """Each run of git among a command's words: the folder it runs in, and its words after git's own options."""
+    for position, word in enumerate(words):
+        if word in GIT:
+            if words[:position] not in ([], ['command']):
+                raise DisclosureError('ambiguous-git-command')
+            arguments = words[position + 1:]
+            yield git_directory(arguments, cwd), arguments
+
+
+def refuse_unread_at_every_ampersand(text: str, cwd: Path) -> None:
+    """Refuse a text that holds no commit or push the guard reads when every `&` ends a command."""
+    read = False
+    for command in EVERY_AMPERSAND.split(text):
+        for _, arguments in git_commands(shell_words(command), cwd):
+            read = read or arguments[:1] in (['commit'], ['push'])
+    if not read:
+        raise DisclosureError('ambiguous-git-command')
 
 
 def staged_commands(index: DisclosureIndex, cwd: Path, texts: list[str]) -> None:
@@ -779,13 +803,7 @@ def staged_commands(index: DisclosureIndex, cwd: Path, texts: list[str]) -> None
         for command in BETWEEN_COMMANDS.split(text):
             words = shell_words(SILENCED.sub('', command))
             gated = False
-            for position, word in enumerate(words):
-                if word not in GIT:
-                    continue
-                arguments = words[position + 1:]
-                if words[:position] not in ([], ['command']):
-                    raise DisclosureError('ambiguous-git-command')
-                target = git_directory(arguments, cwd)
+            for target, arguments in git_commands(words, cwd):
                 forced = forced or forced_add(arguments)
                 finishing = finishes(arguments)
                 if arguments and (arguments[0] in {'commit', 'push'} or finishing):
@@ -826,6 +844,9 @@ def staged_commands(index: DisclosureIndex, cwd: Path, texts: list[str]) -> None
         # A step that goes on after a stop does not account for the word commit or push somewhere else in the text.
         if not inspected or (not sent and names_a_send(text, COMMIT_OR_PUSH)):
             raise DisclosureError('ambiguous-git-command')
+        # A commit read whole across the `&` of a redirect must not vouch for one the shell runs and the guard cannot read.
+        if REDIRECT_AMPERSAND.search(text) and names_a_send(text, COMMIT_OR_PUSH):
+            refuse_unread_at_every_ampersand(text, cwd)
 
 
 def as_one_line(payload: JsonValue) -> list[str]:
